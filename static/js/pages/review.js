@@ -229,11 +229,11 @@ function renderReviewForm() {
           >
         </div>
 
-        <fieldset id="category" class="form-group review-categories">
+        <fieldset id="category" class="form-group pill-fieldset">
           <legend class="form-label">Category</legend>
-          <div class="review-category-pills">
+          <div class="radio-pills">
             ${categoryChoices.map(c => `
-              <label class="review-category-pill">
+              <label class="radio-pill">
                 <input type="radio" name="categoryId" value="${escapeHTML(c.id).replaceAll('"', '&quot;')}" ${c.id === categoryId ? 'checked' : ''}>
                 <span>${escapeHTML([c.emoji, c.name].filter(Boolean).join(' '))}</span>
               </label>

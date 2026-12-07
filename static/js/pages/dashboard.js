@@ -3,12 +3,12 @@
  */
 
 import { AppState } from '../core/state.js';
-import { TransactionAPI, CategoryAPI, TemplateAPI, MerchantMappingAPI } from '../core/api.js';
+import { TransactionAPI, CategoryAPI, SettingsAPI, TemplateAPI, MerchantMappingAPI } from '../core/api.js';
 import { Modal } from '../components/modal.js';
 import { Notification } from '../components/notification.js';
 import { CSVParser } from '../utils/csv-parser.js';
 import { DateFormatter } from '../utils/date-formatter.js';
-import { cleanMerchantName } from '../utils/helpers.js';
+import { cleanMerchantName, escapeHTML } from '../utils/helpers.js';
 import {
   isValidCategoryName,
   isValidHexColor,
@@ -180,6 +180,23 @@ window.showImportCSVModal = async function() {
     return;
   }
 
+  let defaultOwner = '';
+  if (templates.some(template => !template.ownerName?.trim())) {
+    try {
+      const settings = await SettingsAPI.get(dbId);
+      defaultOwner = settings.ownerName?.trim() || '';
+    } catch (error) {
+      console.error('Failed to load the default template owner:', error);
+    }
+  }
+
+  const templatesByOwner = new Map();
+  for (const template of templates) {
+    const owner = template.ownerName?.trim() || defaultOwner;
+    if (!templatesByOwner.has(owner)) templatesByOwner.set(owner, []);
+    templatesByOwner.get(owner).push(template);
+  }
+
   const contentHTML = `
     <form id="import-csv-form">
       <div class="form-group">
@@ -191,14 +208,23 @@ window.showImportCSVModal = async function() {
         </div>
         <input type="file" id="csv-file" name="file" accept=".csv,text/csv,text/plain,application/vnd.ms-excel" required style="display:none">
       </div>
-      <div class="form-group">
-        <label for="template-select" class="form-label required">CSV Template</label>
-        <select id="template-select" name="templateId" class="form-select" required>
-          <option value="">Select a template...</option>
-          ${templates.map(t => `<option value="${t.id}">${t.name}</option>`).join('')}
-        </select>
+      <fieldset class="form-group pill-fieldset">
+        <legend class="form-label required">CSV Template</legend>
+        ${Array.from(templatesByOwner, ([owner, cards]) => `
+          <div class="form-group">
+            <h4 class="form-label">${escapeHTML(owner || 'Unassigned')}</h4>
+            <div class="radio-pills">
+              ${cards.map(card => `
+                <label class="radio-pill">
+                  <input type="radio" name="templateId" value="${escapeHTML(card.id).replaceAll('"', '&quot;')}" required>
+                  <span>${escapeHTML(card.name)}</span>
+                </label>
+              `).join('')}
+            </div>
+          </div>
+        `).join('')}
         <span class="form-help">Choose the template that matches your CSV format</span>
-      </div>
+      </fieldset>
     </form>
   `;
 
@@ -207,9 +233,8 @@ window.showImportCSVModal = async function() {
 
   modal.setSubmitHandler(async () => {
     const fileInput = document.getElementById('csv-file');
-    const templateSelect = document.getElementById('template-select');
     const file = fileInput.files[0];
-    const templateId = templateSelect.value;
+    const templateId = document.querySelector('#import-csv-form input[name="templateId"]:checked')?.value;
 
     if (!file || !templateId) {
       Notification.error('Please select a file and template');

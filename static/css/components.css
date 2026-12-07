@@ -146,6 +146,48 @@
 }
 
 /* Forms */
+.pill-fieldset {
+  min-inline-size: 0;
+  padding: 0;
+  border: 0;
+}
+
+.radio-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-sm);
+}
+
+.radio-pill input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+}
+
+.radio-pill span {
+  display: block;
+  padding: var(--spacing-xs) var(--spacing-md);
+  border: 1px solid var(--gray-300);
+  border-radius: var(--radius-full);
+  cursor: pointer;
+}
+
+.radio-pill:hover span,
+.radio-pill input:checked + span {
+  border-color: var(--color-primary);
+  background-color: var(--primary-bg-hover);
+}
+
+.radio-pill input:checked + span {
+  font-weight: var(--font-weight-bold);
+}
+
+.radio-pill input:focus-visible + span {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
 .form-group {
   margin-bottom: var(--spacing-lg);
 }
