@@ -6,7 +6,7 @@ import { AppState } from '../core/state.js';
 import { TransactionAPI, CategoryAPI, SettingsAPI, TemplateAPI, MerchantMappingAPI } from '../core/api.js';
 import { Notification } from '../components/notification.js';
 import { DateFormatter } from '../utils/date-formatter.js';
-import { formatCurrency, resolveMerchantMapping } from '../utils/helpers.js';
+import { escapeHTML, formatCurrency, resolveMerchantMapping } from '../utils/helpers.js';
 import { isValidMerchantName, isValidAmount, isValidPersonName } from '../utils/validators.js';
 
 // Check for active database
@@ -16,6 +16,7 @@ if (!AppState.requireActiveDatabase()) {
   document.addEventListener('DOMContentLoaded', init);
 }
 
+let transactions = [];
 let unreviewedTransactions = [];
 let currentIndex = 0;
 let categories = [];
@@ -118,11 +119,12 @@ function findMappedMerchant(merchant) {
 async function loadUnreviewedTransactions() {
   const dbId = AppState.getActiveDatabaseId();
   try {
-    const all = await TransactionAPI.getAll(dbId);
-    unreviewedTransactions = all.filter(t => !t.reviewed);
+    transactions = await TransactionAPI.getAll(dbId);
+    unreviewedTransactions = transactions.filter(t => !t.reviewed);
   } catch (error) {
     console.error('Error loading transactions:', error);
     Notification.error('Failed to load transactions');
+    transactions = [];
     unreviewedTransactions = [];
   }
 }
@@ -158,6 +160,20 @@ function renderCompleteMessage() {
   `;
 }
 
+function getReviewCategory(transaction, merchant) {
+  const validCategoryIds = new Set(categories.map(category => category.id));
+  if (validCategoryIds.has(transaction.categoryId)) return transaction.categoryId;
+  if (transaction.reviewed) return '';
+
+  // Transactions arrive newest first.
+  const merchantKey = merchant.trim().toLowerCase();
+  const match = transactions.find(previous =>
+    validCategoryIds.has(previous.categoryId) &&
+    previous.merchant.trim().toLowerCase() === merchantKey
+  );
+  return match?.categoryId || '';
+}
+
 /**
  * Render review form for current transaction
  */
@@ -174,6 +190,8 @@ function renderReviewForm() {
   const amountClass = transaction.amount >= 0 ? 'positive' : 'negative';
   const mappedMerchant = findMappedMerchant(transaction.merchant);
   const merchantValue = mappedMerchant || transaction.merchant;
+  const categoryId = getReviewCategory(transaction, merchantValue);
+  const categoryChoices = [{ id: '', name: 'Uncategorized' }, ...categories];
 
   return `
     <div class="review-card">
@@ -211,17 +229,17 @@ function renderReviewForm() {
           >
         </div>
 
-        <div class="form-group">
-          <label for="category" class="form-label">Category</label>
-          <select id="category" name="categoryId" class="form-select">
-            <option value="">Uncategorized</option>
-            ${categories.map(c => `
-              <option value="${c.id}" ${c.id === transaction.categoryId ? 'selected' : ''}>
-                ${c.emoji || ''} ${c.name}
-              </option>
+        <fieldset id="category" class="form-group review-categories">
+          <legend class="form-label">Category</legend>
+          <div class="review-category-pills">
+            ${categoryChoices.map(c => `
+              <label class="review-category-pill">
+                <input type="radio" name="categoryId" value="${escapeHTML(c.id).replaceAll('"', '&quot;')}" ${c.id === categoryId ? 'checked' : ''}>
+                <span>${escapeHTML([c.emoji, c.name].filter(Boolean).join(' '))}</span>
+              </label>
             `).join('')}
-          </select>
-        </div>
+          </div>
+        </fieldset>
 
         <div class="splits-section">
           <div class="splits-header">
@@ -596,11 +614,12 @@ function updateSplitTotal(transactionAmount) {
  */
 async function saveTransaction(andMoveNext) {
   const transaction = unreviewedTransactions[currentIndex];
+  const originalMerchant = transaction.merchant;
   const dbId = AppState.getActiveDatabaseId();
 
   // Get form values
   const merchant = document.getElementById('merchant').value.trim();
-  const categoryId = document.getElementById('category').value || null;
+  const categoryId = document.querySelector('#category input:checked')?.value || null;
   const notes = document.getElementById('notes').value.trim();
 
   // Validate
@@ -629,11 +648,11 @@ async function saveTransaction(andMoveNext) {
   try {
     await TransactionAPI.update(dbId, updated);
     // Update local copy so Previous navigation works correctly
-    unreviewedTransactions[currentIndex] = { ...updated, splits };
+    Object.assign(transaction, updated, { splits });
 
     let successMessage = 'Transaction saved';
-    if (merchant !== transaction.merchant) {
-      successMessage = await captureMerchantMapping(dbId, transaction.merchant, merchant);
+    if (merchant !== originalMerchant) {
+      successMessage = await captureMerchantMapping(dbId, originalMerchant, merchant);
     }
     Notification.success(successMessage);
 
@@ -684,6 +703,7 @@ async function deleteTransaction() {
 
   try {
     await TransactionAPI.delete(dbId, transaction.id);
+    transactions = transactions.filter(t => t.id !== transaction.id);
     unreviewedTransactions.splice(currentIndex, 1);
     Notification.success('Transaction deleted');
 

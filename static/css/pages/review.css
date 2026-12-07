@@ -48,6 +48,48 @@
   margin-bottom: var(--spacing-xs);
 }
 
+.review-categories {
+  min-inline-size: 0;
+  padding: 0;
+  border: 0;
+}
+
+.review-category-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-sm);
+}
+
+.review-category-pill input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+}
+
+.review-category-pill span {
+  display: block;
+  padding: var(--spacing-xs) var(--spacing-md);
+  border: 1px solid var(--gray-300);
+  border-radius: var(--radius-full);
+  cursor: pointer;
+}
+
+.review-category-pill:hover span,
+.review-category-pill input:checked + span {
+  border-color: var(--color-primary);
+  background-color: var(--primary-bg-hover);
+}
+
+.review-category-pill input:checked + span {
+  font-weight: var(--font-weight-bold);
+}
+
+.review-category-pill input:focus-visible + span {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
 .splits-section {
   margin-top: var(--spacing-xl);
   padding-top: var(--spacing-xl);
