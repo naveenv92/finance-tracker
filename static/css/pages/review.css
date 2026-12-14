@@ -20,6 +20,20 @@
   margin-bottom: var(--spacing-xl);
 }
 
+#category .radio-pill[style] span {
+  border-color: var(--category-color);
+  background-color: color-mix(in srgb, var(--category-color) 24%, transparent);
+}
+
+#category .radio-pill[style]:hover span {
+  background-color: color-mix(in srgb, var(--category-color) 38%, transparent);
+}
+
+#category .radio-pill[style] input:checked + span {
+  background-color: var(--category-color);
+  color: var(--category-text);
+}
+
 .transaction-amount-display {
   font-size: var(--font-size-3xl);
   font-weight: var(--font-weight-bold);

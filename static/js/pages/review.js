@@ -7,7 +7,7 @@ import { TransactionAPI, CategoryAPI, SettingsAPI, TemplateAPI, MerchantMappingA
 import { Notification } from '../components/notification.js';
 import { DateFormatter } from '../utils/date-formatter.js';
 import { escapeHTML, formatCurrency, resolveMerchantMapping } from '../utils/helpers.js';
-import { isValidMerchantName, isValidAmount, isValidPersonName } from '../utils/validators.js';
+import { isValidHexColor, isValidMerchantName, isValidAmount, isValidPersonName } from '../utils/validators.js';
 
 // Check for active database
 if (!AppState.requireActiveDatabase()) {
@@ -174,6 +174,18 @@ function getReviewCategory(transaction, merchant) {
   return match?.categoryId || '';
 }
 
+function categoryPillStyle(color) {
+  if (!isValidHexColor(color)) return '';
+
+  const [red, green, blue] = color.slice(1).match(/../g).map(hex => {
+    const channel = parseInt(hex, 16) / 255;
+    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+  });
+  const luminance = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+  const textColor = luminance > 0.179 ? '#000' : '#fff';
+  return `style="--category-color: ${color}; --category-text: ${textColor}"`;
+}
+
 /**
  * Render review form for current transaction
  */
@@ -233,7 +245,7 @@ function renderReviewForm() {
           <legend class="form-label">Category</legend>
           <div class="radio-pills">
             ${categoryChoices.map(c => `
-              <label class="radio-pill">
+              <label class="radio-pill" ${categoryPillStyle(c.color)}>
                 <input type="radio" name="categoryId" value="${escapeHTML(c.id).replaceAll('"', '&quot;')}" ${c.id === categoryId ? 'checked' : ''}>
                 <span>${escapeHTML([c.emoji, c.name].filter(Boolean).join(' '))}</span>
               </label>
