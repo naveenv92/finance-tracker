@@ -149,13 +149,13 @@ function buildCategoryColorMap(categories) {
 }
 
 function buildSourceColorMap(transactions) {
-  const totals = {};
+  const totals = Object.create(null);
   for (const t of transactions) {
     const label = t.source || 'Unknown';
     totals[label] = (totals[label] || 0) + t.amount;
   }
   const ranked = Object.keys(totals).sort((a, b) => totals[b] - totals[a]);
-  const colorMap = {};
+  const colorMap = Object.create(null);
   ranked.forEach((label, i) => {
     colorMap[label] = i < CATEGORICAL_COLORS.length ? CATEGORICAL_COLORS[i] : OTHER_COLOR;
   });
@@ -171,7 +171,7 @@ function buildSourceColorMap(transactions) {
  * desc) so tooltips can show what it's made of. Returns [{label, amount, color}].
  */
 function capAndAggregate(transactions, labelFn, colorMap, cap) {
-  const totals = {};
+  const totals = Object.create(null);
   for (const t of transactions) {
     const label = labelFn(t);
     totals[label] = (totals[label] || 0) + t.amount;
