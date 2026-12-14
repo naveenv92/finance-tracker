@@ -160,6 +160,26 @@ function renderActions() {
   document.getElementById('actions-grid').innerHTML = actionsHTML;
 }
 
+async function loadDefaultTemplateOwner(dbId) {
+  try {
+    const settings = await SettingsAPI.get(dbId);
+    return settings.ownerName?.trim() || '';
+  } catch (error) {
+    console.error('Failed to load the default template owner:', error);
+    return '';
+  }
+}
+
+function groupTemplatesByOwner(templates, defaultOwner) {
+  const groups = new Map();
+  for (const template of templates) {
+    const owner = template.ownerName?.trim() || defaultOwner;
+    if (!groups.has(owner)) groups.set(owner, []);
+    groups.get(owner).push(template);
+  }
+  return groups;
+}
+
 /**
  * Show CSV import modal
  */
@@ -180,22 +200,10 @@ window.showImportCSVModal = async function() {
     return;
   }
 
-  let defaultOwner = '';
-  if (templates.some(template => !template.ownerName?.trim())) {
-    try {
-      const settings = await SettingsAPI.get(dbId);
-      defaultOwner = settings.ownerName?.trim() || '';
-    } catch (error) {
-      console.error('Failed to load the default template owner:', error);
-    }
-  }
-
-  const templatesByOwner = new Map();
-  for (const template of templates) {
-    const owner = template.ownerName?.trim() || defaultOwner;
-    if (!templatesByOwner.has(owner)) templatesByOwner.set(owner, []);
-    templatesByOwner.get(owner).push(template);
-  }
+  const defaultOwner = templates.some(template => !template.ownerName?.trim())
+    ? await loadDefaultTemplateOwner(dbId)
+    : '';
+  const templatesByOwner = groupTemplatesByOwner(templates, defaultOwner);
 
   const contentHTML = `
     <form id="import-csv-form">
@@ -362,7 +370,8 @@ window.showTemplatesModal = async function() {
     return;
   }
 
-  const contentHTML = generateTemplatesModalContent(templates, null);
+  const defaultOwner = await loadDefaultTemplateOwner(dbId);
+  const contentHTML = generateTemplatesModalContent(templates, null, defaultOwner);
   const modal = Modal.create('templates-modal', 'Manage CSV Templates', contentHTML);
   modal.setSubmitText('Create Template');
 
@@ -396,8 +405,8 @@ window.showTemplatesModal = async function() {
       }
 
       const updatedTemplates = await TemplateAPI.getAll(dbId);
-      modal.updateContent(generateTemplatesModalContent(updatedTemplates, null));
-      setupTemplateItemListeners(dbId, modal, getEditingTemplate, setEditingTemplate);
+      modal.updateContent(generateTemplatesModalContent(updatedTemplates, null, defaultOwner));
+      setupTemplateItemListeners(dbId, modal, getEditingTemplate, setEditingTemplate, defaultOwner);
       return false; // Keep modal open
     } catch (error) {
       Notification.error('Failed to save template: ' + error.message);
@@ -406,47 +415,54 @@ window.showTemplatesModal = async function() {
   });
 
   modal.show();
-  setupTemplateItemListeners(dbId, modal, getEditingTemplate, setEditingTemplate);
+  setupTemplateItemListeners(dbId, modal, getEditingTemplate, setEditingTemplate, defaultOwner);
 };
 
 /**
  * Generate templates modal content HTML
  */
-function generateTemplatesModalContent(templates, editingTemplate) {
+function generateTemplatesModalContent(templates, editingTemplate, defaultOwner) {
   const formTitle = editingTemplate ? 'Edit Template' : 'Create New Template';
   const t = editingTemplate;
   const separateAmounts = Boolean(t?.creditColumn);
   const columnAttribute = value => escapeHTML(value || '').replaceAll('"', '&quot;');
 
+  const owners = [...groupTemplatesByOwner(templates, defaultOwner)]
+    .sort(([a], [b]) => (a || 'Unassigned').localeCompare(b || 'Unassigned'));
+
   return `
     <div style="margin-bottom: var(--spacing-lg);">
       <h4 style="margin-bottom: var(--spacing-md);">Existing Templates</h4>
       ${templates.length === 0 ? '<p class="text-muted">No templates created yet</p>' : `
-        <div style="display: flex; flex-direction: column; gap: var(--spacing-sm);">
-          ${templates.map(tmpl => `
-            <div class="template-item-selectable${editingTemplate && editingTemplate.id === tmpl.id ? ' selected' : ''}"
-                 data-id="${tmpl.id}"
-                 data-name="${tmpl.name.replace(/"/g, '&quot;')}"
-                 data-date-column="${tmpl.dateColumn.replace(/"/g, '&quot;')}"
-                 data-merchant-column="${tmpl.merchantColumn.replace(/"/g, '&quot;')}"
-                 data-amount-column="${columnAttribute(tmpl.amountColumn)}"
-                 data-debit-column="${columnAttribute(tmpl.debitColumn)}"
-                 data-credit-column="${columnAttribute(tmpl.creditColumn)}"
-                 data-date-format="${tmpl.dateFormat}"
-                 data-debit-sign="${tmpl.debitSign || 'positive'}"
-                 data-owner-name="${(tmpl.ownerName || '').replace(/"/g, '&quot;')}">
-              <div>
-                <div style="font-weight: var(--font-weight-medium);">${tmpl.name}</div>
-                <div style="font-size: var(--font-size-xs); color: var(--gray-500);">
-                  Date: ${tmpl.dateColumn}, Merchant: ${tmpl.merchantColumn}, ${tmpl.creditColumn
-                    ? `− Debit: ${escapeHTML(tmpl.debitColumn)}, + Credit: ${escapeHTML(tmpl.creditColumn)}`
-                    : `Amount: ${escapeHTML(tmpl.amountColumn)} (debits are ${tmpl.debitSign || 'positive'})`}
-                  ${tmpl.ownerName ? `<br>Owner: ${tmpl.ownerName}` : ''}
+        ${owners.map(([owner, cards], index) => `
+          <section class="template-owner" style="--template-owner-hue: ${(index * 137) % 360}">
+            <h5 class="form-label">${escapeHTML(owner || 'Unassigned')}</h5>
+            <div class="template-owner-cards">
+              ${cards.sort((a, b) => a.name.localeCompare(b.name)).map(tmpl => `
+                <div class="template-item-selectable${editingTemplate && editingTemplate.id === tmpl.id ? ' selected' : ''}"
+                     data-id="${tmpl.id}"
+                     data-name="${columnAttribute(tmpl.name)}"
+                     data-date-column="${columnAttribute(tmpl.dateColumn)}"
+                     data-merchant-column="${columnAttribute(tmpl.merchantColumn)}"
+                     data-amount-column="${columnAttribute(tmpl.amountColumn)}"
+                     data-debit-column="${columnAttribute(tmpl.debitColumn)}"
+                     data-credit-column="${columnAttribute(tmpl.creditColumn)}"
+                     data-date-format="${tmpl.dateFormat}"
+                     data-debit-sign="${tmpl.debitSign || 'positive'}"
+                     data-owner-name="${columnAttribute(tmpl.ownerName)}">
+                  <div>
+                    <div style="font-weight: var(--font-weight-medium);">${escapeHTML(tmpl.name)}</div>
+                    <div style="font-size: var(--font-size-xs); color: var(--gray-500);">
+                      Date: ${escapeHTML(tmpl.dateColumn)}, Merchant: ${escapeHTML(tmpl.merchantColumn)}, ${tmpl.creditColumn
+                        ? `− Debit: ${escapeHTML(tmpl.debitColumn)}, + Credit: ${escapeHTML(tmpl.creditColumn)}`
+                        : `Amount: ${escapeHTML(tmpl.amountColumn)} (debits are ${tmpl.debitSign || 'positive'})`}
+                    </div>
+                  </div>
                 </div>
-              </div>
+              `).join('')}
             </div>
-          `).join('')}
-        </div>
+          </section>
+        `).join('')}
         <p class="form-hint" style="margin-top: var(--spacing-sm);">Click a template to edit or delete it.</p>
       `}
     </div>
@@ -459,15 +475,15 @@ function generateTemplatesModalContent(templates, editingTemplate) {
       <form id="template-form">
         <div class="form-group">
           <label for="template-name" class="form-label required">Template Name</label>
-          <input type="text" id="template-name" name="name" class="form-input" placeholder="e.g., Chase Sapphire" value="${t ? t.name : ''}" required>
+          <input type="text" id="template-name" name="name" class="form-input" placeholder="e.g., Chase Sapphire" value="${columnAttribute(t?.name)}" required>
         </div>
         <div class="form-group">
           <label for="date-column" class="form-label required">Date Column Name</label>
-          <input type="text" id="date-column" name="dateColumn" class="form-input" placeholder="e.g., Transaction Date" value="${t ? t.dateColumn : ''}" required>
+          <input type="text" id="date-column" name="dateColumn" class="form-input" placeholder="e.g., Transaction Date" value="${columnAttribute(t?.dateColumn)}" required>
         </div>
         <div class="form-group">
           <label for="merchant-column" class="form-label required">Merchant Column Name</label>
-          <input type="text" id="merchant-column" name="merchantColumn" class="form-input" placeholder="e.g., Description" value="${t ? t.merchantColumn : ''}" required>
+          <input type="text" id="merchant-column" name="merchantColumn" class="form-input" placeholder="e.g., Description" value="${columnAttribute(t?.merchantColumn)}" required>
         </div>
         <div class="form-group">
           <label for="amount-layout" class="form-label">Amount format</label>
@@ -516,7 +532,7 @@ function generateTemplatesModalContent(templates, editingTemplate) {
         </div>
         <div class="form-group">
           <label for="template-owner-name" class="form-label">Owner Name</label>
-          <input type="text" id="template-owner-name" name="ownerName" class="form-input" placeholder="e.g., Alex" value="${t ? t.ownerName || '' : ''}">
+          <input type="text" id="template-owner-name" name="ownerName" class="form-input" placeholder="e.g., Alex" value="${columnAttribute(t?.ownerName)}">
           <span class="form-help">The person auto-assigned 100% when reviewing transactions imported with this template. Leave blank to use the Owner Name from Settings.</span>
         </div>
       </form>
@@ -537,7 +553,7 @@ function closeTemplateMenu() {
 /**
  * Attach click listeners to template items for the popup menu
  */
-function setupTemplateItemListeners(dbId, modal, getEditingTemplate, setEditingTemplate) {
+function setupTemplateItemListeners(dbId, modal, getEditingTemplate, setEditingTemplate, defaultOwner) {
   document.getElementById('amount-layout').addEventListener('change', event => {
     const separate = event.target.value === 'separate';
     const singleFields = document.getElementById('single-amount-fields');
@@ -583,15 +599,15 @@ function setupTemplateItemListeners(dbId, modal, getEditingTemplate, setEditingT
         closeTemplateMenu();
         setEditingTemplate(template);
         const templates = await TemplateAPI.getAll(dbId);
-        modal.updateContent(generateTemplatesModalContent(templates, template));
+        modal.updateContent(generateTemplatesModalContent(templates, template, defaultOwner));
         modal.setSubmitText('Save Changes');
-        setupTemplateItemListeners(dbId, modal, getEditingTemplate, setEditingTemplate);
+        setupTemplateItemListeners(dbId, modal, getEditingTemplate, setEditingTemplate, defaultOwner);
         document.getElementById('cancel-template-edit-btn')?.addEventListener('click', async () => {
           setEditingTemplate(null);
           const refreshed = await TemplateAPI.getAll(dbId);
-          modal.updateContent(generateTemplatesModalContent(refreshed, null));
+          modal.updateContent(generateTemplatesModalContent(refreshed, null, defaultOwner));
           modal.setSubmitText('Create Template');
-          setupTemplateItemListeners(dbId, modal, getEditingTemplate, setEditingTemplate);
+          setupTemplateItemListeners(dbId, modal, getEditingTemplate, setEditingTemplate, defaultOwner);
         });
       });
 
@@ -604,9 +620,9 @@ function setupTemplateItemListeners(dbId, modal, getEditingTemplate, setEditingT
           Notification.success('Template deleted');
           if (getEditingTemplate()?.id === template.id) setEditingTemplate(null);
           const templates = await TemplateAPI.getAll(dbId);
-          modal.updateContent(generateTemplatesModalContent(templates, getEditingTemplate()));
+          modal.updateContent(generateTemplatesModalContent(templates, getEditingTemplate(), defaultOwner));
           modal.setSubmitText(getEditingTemplate() ? 'Save Changes' : 'Create Template');
-          setupTemplateItemListeners(dbId, modal, getEditingTemplate, setEditingTemplate);
+          setupTemplateItemListeners(dbId, modal, getEditingTemplate, setEditingTemplate, defaultOwner);
         } catch (error) {
           Notification.error('Failed to delete template: ' + error.message);
         }

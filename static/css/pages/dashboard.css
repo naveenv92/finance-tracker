@@ -36,3 +36,16 @@
   grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
   gap: var(--spacing-lg);
 }
+
+.template-owner + .template-owner {
+  margin-top: var(--spacing-md);
+}
+
+.template-owner-cards {
+  display: grid;
+  gap: var(--spacing-sm);
+}
+
+.template-owner .template-item-selectable {
+  border-inline-start: 4px solid hsl(var(--template-owner-hue) 65% 50%);
+}
