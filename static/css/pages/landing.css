@@ -123,3 +123,12 @@
   color: var(--gray-500);
   font-size: var(--font-size-sm);
 }
+
+.landing-container { padding: clamp(14px, 4vw, 32px); }
+.landing-header { margin-bottom: 24px; }
+.landing-title { color: var(--gray-900); font-size: 32px; letter-spacing: -0.04em; margin-bottom: 6px; }
+.database-grid { grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 14px; }
+.database-section { border: 1px solid var(--gray-200); box-shadow: none; padding: 18px; }
+.database-section-icon { color: var(--color-primary); }
+.create-database-area { padding: 12px 0; }
+.database-item { flex-wrap: wrap; gap: 8px; }

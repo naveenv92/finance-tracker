@@ -63,3 +63,31 @@
 [data-theme="brutalist"] .settle-section {
   border: 3px solid var(--gray-900);
 }
+
+.balance-person { display: inline-flex; align-items: center; gap: 6px; }
+.person-avatar {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--primary-subtle);
+  color: var(--color-primary);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.settle-section { padding: 16px 18px; margin-bottom: 14px; }
+.settle-section-header { flex-wrap: wrap; gap: 8px; }
+#balances-container, #history-container { overflow-x: auto; }
+#history-container .data-table { min-width: 520px; }
+.balance-summary { flex-wrap: wrap; }
+
+@media (max-width: 600px) {
+  #history-container .data-table { table-layout: fixed; }
+  #history-container :is(th, td) { padding-inline: 7px; overflow-wrap: anywhere; }
+  #history-container th:nth-child(1) { width: 82px; }
+  #history-container th:nth-child(2), #history-container th:nth-child(3) { width: 62px; }
+  #history-container th:nth-child(4) { width: 82px; }
+}

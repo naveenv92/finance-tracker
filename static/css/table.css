@@ -2,7 +2,7 @@
 .table-container {
   background-color: var(--white);
   border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-base);
+  border: 1px solid var(--gray-200);
   overflow: hidden;
 }
 
@@ -40,13 +40,11 @@
 }
 
 .data-table th {
-  padding: var(--spacing-md) var(--spacing-lg);
+  padding: 9px 13px;
   text-align: left;
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-semibold);
   color: var(--gray-700);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
 }
 
 .data-table th.sortable {
@@ -83,7 +81,7 @@
 }
 
 .data-table td {
-  padding: var(--spacing-md) var(--spacing-lg);
+  padding: 9px 13px;
   border-bottom: 1px solid var(--gray-100);
   font-size: var(--font-size-sm);
   color: var(--gray-900);
@@ -116,11 +114,11 @@
 }
 
 .table-cell-amount.positive {
-  color: var(--color-income);
+  color: var(--positive-text);
 }
 
 .table-cell-amount.negative {
-  color: var(--color-expense);
+  color: var(--gray-900);
 }
 
 .table-cell-merchant {

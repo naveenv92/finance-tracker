@@ -44,6 +44,7 @@ export class Table {
 
     this.columns.forEach(col => {
       const th = document.createElement('th');
+      th.scope = 'col';
       if (col.headerHTML !== undefined) {
         th.innerHTML = col.headerHTML;
       } else {
@@ -52,6 +53,18 @@ export class Table {
 
       if (col.sortable !== false) {
         th.classList.add('sortable');
+        th.tabIndex = 0;
+        th.setAttribute('aria-sort', this.sortColumn === col.key
+          ? (this.sortDirection === 'asc' ? 'ascending' : 'descending')
+          : 'none');
+        th.addEventListener('keydown', event => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            const index = th.cellIndex;
+            this.handleSort(col.key);
+            this.container.querySelectorAll('th')[index]?.focus();
+          }
+        });
 
         if (this.sortColumn === col.key) {
           th.classList.add(`sorted-${this.sortDirection}`);
@@ -81,7 +94,7 @@ export class Table {
       emptyCell.colSpan = this.columns.length;
       emptyCell.className = 'table-empty';
       emptyCell.innerHTML = `
-        <div class="table-empty-icon">📊</div>
+        <svg class="table-empty-icon" width="28" height="28" aria-hidden="true"><use href="#icon-analytics"/></svg>
         <div class="table-empty-text">No data available</div>
       `;
       emptyRow.appendChild(emptyCell);
@@ -94,7 +107,12 @@ export class Table {
 
         if (this.rowClickHandler) {
           tr.style.cursor = 'pointer';
-          tr.addEventListener('click', () => {
+          tr.tabIndex = 0;
+          tr.addEventListener('keydown', event => {
+            if (event.key === 'Enter' && event.target === tr) this.rowClickHandler(row, index);
+          });
+          tr.addEventListener('click', event => {
+            if (event.target.closest('input')) return;
             this.rowClickHandler(row, index);
           });
         }

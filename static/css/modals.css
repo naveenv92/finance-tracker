@@ -140,3 +140,22 @@
 [data-theme="brutalist"] .modal {
   border: 3px solid var(--gray-900);
 }
+
+.modal { border: 1px solid var(--gray-200); }
+.modal-header, .modal-body, .modal-footer { padding: 16px 20px; }
+.modal-overlay:has(#transaction-modal) { justify-content: flex-end; padding: 0; }
+#transaction-modal {
+  width: min(100%, 565px);
+  height: 100dvh;
+  max-height: 100dvh;
+  border-radius: 16px 0 0 16px;
+  animation: drawer-in 190ms ease-out both;
+}
+.modal-overlay.closing #transaction-modal { animation: drawer-out 190ms ease-in both; }
+@keyframes drawer-in { from { transform: translateX(100%); } to { transform: translateX(0); } }
+@keyframes drawer-out { from { transform: translateX(0); } to { transform: translateX(100%); } }
+@media (max-width: 550px) {
+  .modal-overlay { padding: 10px; }
+  .modal-header, .modal-body, .modal-footer { padding: 12px 14px; }
+  #transaction-modal { border-radius: 0; }
+}

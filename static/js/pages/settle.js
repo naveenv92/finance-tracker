@@ -81,9 +81,9 @@ function renderBalances() {
       sortable: false,
       render: (_value, row) => `
         <div class="balance-summary">
-          <span class="balance-person">${escapeHTML(row.from)}</span>
+          <span class="balance-person"><span class="person-avatar" aria-hidden="true">${escapeHTML([...row.from.trim()][0]?.toLocaleUpperCase() || "•")}</span>${escapeHTML(row.from)}</span>
           <span class="balance-arrow">owes</span>
-          <span class="balance-person">${escapeHTML(row.to)}</span>
+          <span class="balance-person"><span class="person-avatar" aria-hidden="true">${escapeHTML([...row.to.trim()][0]?.toLocaleUpperCase() || "•")}</span>${escapeHTML(row.to)}</span>
         </div>
       `,
     },

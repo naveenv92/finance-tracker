@@ -22,7 +22,7 @@ export function generateUUID() {
 export function formatCurrency(amount) {
   const isNegative = amount < 0;
   const absAmount = Math.abs(amount);
-  const formatted = absAmount.toFixed(2);
+  const formatted = absAmount.toFixed(2).replace(/\B(?=(\d{3})+\.)/g, ',');
   return `${isNegative ? '-' : ''}$${formatted}`;
 }
 

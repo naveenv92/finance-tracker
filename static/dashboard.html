@@ -19,80 +19,31 @@
 <body>
   <script src="js/core/icons.js"></script>
   <div class="layout">
-    <!-- Sidebar -->
-    <aside class="sidebar">
-      <div class="sidebar-logo">FT</div>
-      <nav class="sidebar-nav">
-        <div class="sidebar-nav-top">
-          <a href="dashboard.html" class="nav-icon-item active" data-tooltip="Dashboard">
-            <svg width="20" height="20" aria-hidden="true"><use href="#icon-dashboard"/></svg>
-          </a>
-          <a href="dashboard.html?modal=import" class="nav-icon-item" data-tooltip="Import CSV">
-            <svg width="20" height="20" aria-hidden="true"><use href="#icon-import"/></svg>
-          </a>
-          <a href="review.html" class="nav-icon-item" data-tooltip="Review Transactions">
-            <svg width="20" height="20" aria-hidden="true"><use href="#icon-review"/></svg>
-          </a>
-          <a href="transactions.html" class="nav-icon-item" data-tooltip="View Transactions">
-            <svg width="20" height="20" aria-hidden="true"><use href="#icon-transactions"/></svg>
-          </a>
-          <a href="analytics.html" class="nav-icon-item" data-tooltip="Analytics">
-            <svg width="20" height="20" aria-hidden="true"><use href="#icon-analytics"/></svg>
-          </a>
-          <a href="settle.html" class="nav-icon-item" data-tooltip="Settle Debts">
-            <svg width="20" height="20" aria-hidden="true"><use href="#icon-settle"/></svg>
-          </a>
-          <a href="dashboard.html?modal=categories" class="nav-icon-item" data-tooltip="Manage Categories">
-            <svg width="20" height="20" aria-hidden="true"><use href="#icon-categories"/></svg>
-          </a>
-          <a href="dashboard.html?modal=templates" class="nav-icon-item" data-tooltip="Manage Templates">
-            <svg width="20" height="20" aria-hidden="true"><use href="#icon-templates"/></svg>
-          </a>
-        </div>
-        <div class="sidebar-nav-bottom">
-          <a href="index.html" class="nav-icon-item" data-tooltip="Change Database" id="change-db-link">
-            <svg width="20" height="20" aria-hidden="true"><use href="#icon-change-db"/></svg>
-          </a>
-          <a href="settings.html" class="nav-icon-item" data-tooltip="Settings">
-            <svg width="20" height="20" aria-hidden="true"><use href="#icon-settings"/></svg>
-          </a>
-        </div>
-      </nav>
-    </aside>
+    <aside class="sidebar" id="app-sidebar"></aside>
 
     <!-- Main Content -->
     <main class="main-content">
-      <div class="dashboard-header">
-        <div class="dashboard-title-section">
-          <h1>Dashboard</h1>
-          <p class="dashboard-db-name" id="db-name"></p>
+      <header class="page-header overview-header">
+        <div>
+          <p class="overview-workspace" id="db-name"></p>
+          <h1 class="page-title" id="overview-greeting">Overview</h1>
+          <p class="page-description">Your spending at a glance.</p>
         </div>
-        <div style="display:flex;gap:var(--spacing-sm);">
-          <button class="nav-icon-item tooltip-left" id="change-db-btn" data-tooltip="Change Database">
-            <svg width="20" height="20" aria-hidden="true"><use href="#icon-change-db"/></svg>
+        <div class="overview-actions">
+          <label class="overview-period">Period <select class="form-select" id="overview-period"></select></label>
+          <button type="button" class="btn btn-primary" onclick="showImportCSVModal()">
+            <svg width="16" height="16" aria-hidden="true"><use href="#icon-import"/></svg> Import CSV
           </button>
-          <a href="settings.html" class="nav-icon-item tooltip-left" data-tooltip="Settings">
-            <svg width="20" height="20" aria-hidden="true"><use href="#icon-settings"/></svg>
-          </a>
         </div>
-      </div>
-
-      <!-- Stats Grid -->
-      <div class="stats-grid" id="stats-grid">
-        <!-- Stats cards will be inserted here -->
-      </div>
-
-      <!-- Actions Section -->
-      <div class="actions-section">
-        <h2>Quick Actions</h2>
-        <div class="actions-grid" id="actions-grid">
-          <!-- Action cards will be inserted here -->
-        </div>
-      </div>
+      </header>
+      <div id="stats-grid" aria-live="polite" aria-busy="true"><div class="skeleton overview-skeleton"></div></div>
+      <nav class="overview-shortcuts" aria-label="Quick actions" id="actions-grid"></nav>
+      <div class="overview-details" id="overview-details"></div>
     </main>
   </div>
 
   <!-- JavaScript -->
+  <script type="module" src="js/components/sidebar.js"></script>
   <script type="module" src="js/pages/dashboard.js"></script>
 </body>
 </html>

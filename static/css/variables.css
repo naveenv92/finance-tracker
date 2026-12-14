@@ -1,3 +1,10 @@
+@font-face {
+  font-family: Geist;
+  src: url("../fonts/Geist.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
 :root {
   /* Tells the browser to render native widgets (date picker icon, scrollbars, etc.)
      with light chrome, regardless of the OS-level light/dark preference. Themes with
@@ -6,15 +13,19 @@
 
   /* Surface (overridden per theme) */
   --white: #ffffff;
+  --feature-surface: #292445;
+  --primary-subtle: color-mix(in srgb, var(--color-primary) 12%, var(--white));
+  --on-primary: #fff;
+  --positive-text: #087659;
 
   /* Focus ring and primary tint (updated per theme) */
-  --focus-ring-color: rgba(74, 144, 226, 0.2);
-  --primary-bg-hover: rgba(74, 144, 226, 0.05);
+  --focus-ring-color: rgba(99, 91, 219, 0.25);
+  --primary-bg-hover: rgba(99, 91, 219, 0.07);
 
   /* Color Palette */
-  --color-primary: #4A90E2;
-  --color-primary-dark: #357ABD;
-  --color-primary-light: #6FA8E8;
+  --color-primary: #635BDB;
+  --color-primary-dark: #534BC5;
+  --color-primary-light: #8179F1;
 
   --color-success: #10B981;
   --color-success-light: #D1FAE5;
@@ -22,7 +33,7 @@
   --color-error: #EF4444;
   --color-error-light: #FEE2E2;
 
-  --color-warning: #F59E0B;
+  --color-warning: #F5B85C;
   --color-warning-light: #FEF3C7;
 
   --color-danger: #DC2626;
@@ -31,24 +42,24 @@
   --color-expense: #EF4444;
 
   /* Neutral Grays */
-  --gray-50: #F9FAFB;
+  --gray-50: #F7F7FA;
   --gray-100: #F3F4F6;
-  --gray-200: #E5E7EB;
+  --gray-200: #E8E8EF;
   --gray-300: #D1D5DB;
   --gray-400: #9CA3AF;
   --gray-500: #6B7280;
   --gray-600: #4B5563;
   --gray-700: #374151;
   --gray-800: #1F2937;
-  --gray-900: #111827;
+  --gray-900: #181B2A;
 
   /* Typography */
-  --font-family-base: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-family-base: Geist, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   --font-family-mono: 'SF Mono', Monaco, 'Cascadia Code', 'Roboto Mono', Consolas, 'Courier New', monospace;
 
   --font-size-xs: 0.75rem;    /* 12px */
   --font-size-sm: 0.875rem;   /* 14px */
-  --font-size-base: 1rem;     /* 16px */
+  --font-size-base: 0.875rem;     /* 16px */
   --font-size-lg: 1.125rem;   /* 18px */
   --font-size-xl: 1.25rem;    /* 20px */
   --font-size-2xl: 1.5rem;    /* 24px */
@@ -76,8 +87,8 @@
   /* Border Radius */
   --radius-sm: 0.25rem;    /* 4px */
   --radius-base: 0.375rem; /* 6px */
-  --radius-md: 0.5rem;     /* 8px */
-  --radius-lg: 0.75rem;    /* 12px */
+  --radius-md: 0.5625rem;     /* 8px */
+  --radius-lg: 1rem;    /* 12px */
   --radius-xl: 1rem;       /* 16px */
   --radius-full: 9999px;
 
@@ -95,7 +106,6 @@
   --transition-slow: 350ms ease-in-out;
 
   /* Layout */
-  --sidebar-width: 64px;
   --max-content-width: 1400px;
   --header-height: 64px;
 
@@ -165,12 +175,14 @@
 /* ── Dark theme ────────────────────────────────────────────── */
 [data-theme="dark"] {
   color-scheme: dark;
+  --on-primary: #181524;
+  --positive-text: #6EE7BE;
 
-  --white: #1E293B;
+  --white: #1B1B25;
 
-  --color-primary: #60A5FA;
-  --color-primary-dark: #3B82F6;
-  --color-primary-light: #93C5FD;
+  --color-primary: #A49AFF;
+  --color-primary-dark: #B6ADFF;
+  --color-primary-light: #C9C2FF;
 
   --color-success: #34D399;
   --color-success-light: rgba(52, 211, 153, 0.15);
@@ -186,16 +198,16 @@
   --color-expense: #F87171;
 
   /* Inverted slate gray scale */
-  --gray-50:  #0F172A;
-  --gray-100: #1E293B;
-  --gray-200: #334155;
-  --gray-300: #475569;
-  --gray-400: #64748B;
-  --gray-500: #94A3B8;
-  --gray-600: #CBD5E1;
-  --gray-700: #E2E8F0;
-  --gray-800: #F1F5F9;
-  --gray-900: #F8FAFC;
+  --gray-50:  #111118;
+  --gray-100: #242430;
+  --gray-200: #30303D;
+  --gray-300: #454556;
+  --gray-400: #717186;
+  --gray-500: #9293A3;
+  --gray-600: #A1A1B5;
+  --gray-700: #DFDFEA;
+  --gray-800: #EAEAF4;
+  --gray-900: #F5F5FA;
 
   /* Stronger shadows on dark backgrounds */
   --shadow-sm:   0 1px 2px 0 rgba(0, 0, 0, 0.5);
@@ -204,8 +216,8 @@
   --shadow-lg:   0 10px 15px -3px rgba(0, 0, 0, 0.6), 0 4px 6px -2px rgba(0, 0, 0, 0.4);
   --shadow-2xl:  0 25px 50px -12px rgba(0, 0, 0, 0.7);
 
-  --focus-ring-color: rgba(96, 165, 250, 0.25);
-  --primary-bg-hover: rgba(96, 165, 250, 0.1);
+  --focus-ring-color: rgba(164, 154, 255, 0.25);
+  --primary-bg-hover: rgba(164, 154, 255, 0.1);
 }
 
 /* ── Cyberpunk theme (High-Contrast Tech) ─────────────────────── */

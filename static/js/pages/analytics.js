@@ -4,8 +4,11 @@
 
 import { AppState } from '../core/state.js';
 import { TransactionAPI, CategoryAPI } from '../core/api.js';
-import { formatCurrency } from '../utils/helpers.js';
+import { formatCurrency, escapeHTML } from '../utils/helpers.js';
 import { Notification } from '../components/notification.js';
+
+import { categoryColor } from '../components/category.js';
+import { monthKey, monthLabel, recentMonths } from '../utils/month.js';
 
 // Check for active database
 if (!AppState.requireActiveDatabase()) {
@@ -47,7 +50,11 @@ function applyChartTheme() {
   CHART_GRID_COLOR = read('--gray-200', CHART_GRID_COLOR);
   CHART_CARD_BG = read('--white', CHART_CARD_BG);
 
-  Chart.defaults.color = read('--gray-600', '#6B7280');
+  if (typeof Chart !== 'undefined') {
+    Chart.defaults.color = read('--gray-600', '#6B7280');
+    Chart.defaults.font.family = read('--font-family-base', 'system-ui');
+    Chart.defaults.animation = matchMedia('(prefers-reduced-motion: reduce)').matches ? false : { duration: 220 };
+  }
 }
 
 const CATEGORY_CAP = 5; // top N real slices; rest fold into "Other" (max 6 wedges total)
@@ -60,7 +67,7 @@ let chartInstances = {};
 let currentDisplayTransactions = [];
 let disabledCategories = new Set();
 let disabledSources = new Set();
-let selectedMonth = currentMonthKey();
+let selectedMonth = monthKey();
 let categoryColorMap = {};
 let sourceColorMap = {};
 let historicalMonths = [];
@@ -83,11 +90,17 @@ async function init() {
     return;
   }
 
-  categoryColorMap = buildCategoryColorMap(allCategories, allTransactions);
+  const requested = new URLSearchParams(location.search).get('month');
+  if (availableMonths().includes(requested)) selectedMonth = requested;
+  categoryColorMap = buildCategoryColorMap(allCategories);
   sourceColorMap = buildSourceColorMap(allTransactions);
 
   renderFilters();
   applyFilters();
+  new MutationObserver(() => {
+    applyChartTheme();
+    applyFilters();
+  }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 }
 
 /**
@@ -105,11 +118,6 @@ function parseSplits(splits) {
 /**
  * Current calendar month as a YYYY-MM string
  */
-function currentMonthKey() {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-}
-
 /**
  * Get display label for a transaction's category
  */
@@ -131,22 +139,12 @@ function buildCatMap(categories) {
  * or person filter is currently active (colors must follow the entity, not
  * whatever happens to be in the current view).
  */
-function buildCategoryColorMap(categories, transactions) {
-  const catMap = buildCatMap(categories);
-  const totals = {};
-  for (const t of transactions) {
-    const label = getCategoryLabel(t, catMap);
-    if (label === 'Uncategorized') continue;
-    totals[label] = (totals[label] || 0) + t.amount;
-  }
-  const ranked = Object.keys(totals).sort((a, b) => totals[b] - totals[a]);
-  const colorMap = {};
-  ranked.forEach((label, i) => {
-    colorMap[label] = i < CATEGORICAL_COLORS.length ? CATEGORICAL_COLORS[i] : OTHER_COLOR;
-  });
-  colorMap['Uncategorized'] = OTHER_COLOR;
-  colorMap['Other'] = OTHER_COLOR;
-  return colorMap;
+function buildCategoryColorMap(categories) {
+  return Object.fromEntries([
+    ['Uncategorized', OTHER_COLOR],
+    ...categories.map(category => [`${category.emoji || ''} ${category.name}`.trim(), categoryColor(category)]),
+    ['Other', OTHER_COLOR],
+  ]);
 }
 
 function buildSourceColorMap(transactions) {
@@ -214,15 +212,22 @@ function renderFilters() {
   document.getElementById('analytics-filters').innerHTML = `
     <div class="analytics-filter-row">
       <div class="analytics-filter">
+        <label for="filter-month" class="form-label">Month</label>
+        <select id="filter-month" class="form-select">
+          ${availableMonths().map(month => `<option value="${escapeHTML(month)}" ${month === selectedMonth ? 'selected' : ''}>${monthLabel(month)}${month === monthKey() ? ' (in progress)' : ''}</option>`).join('')}
+        </select>
+      </div>
+      <div class="analytics-filter">
         <label for="filter-person" class="form-label">Person</label>
         <select id="filter-person" class="form-select">
           <option value="">All People</option>
-          ${personNames.map(n => `<option value="${n}">${n}</option>`).join('')}
+          ${personNames.map(n => `<option value="${escapeHTML(n).replaceAll('"', '&quot;')}">${escapeHTML(n)}</option>`).join('')}
         </select>
       </div>
     </div>
   `;
 
+  document.getElementById('filter-month').addEventListener('change', event => selectMonth(event.target.value));
   document.getElementById('filter-person').addEventListener('change', applyFilters);
 }
 
@@ -253,7 +258,7 @@ function applyFilters() {
 
   destroyCharts();
   renderLifetimeStats(currentDisplayTransactions);
-  renderSpendingOverTime(currentDisplayTransactions);
+  if (typeof Chart !== 'undefined') renderSpendingOverTime(currentDisplayTransactions);
   renderMonthScoped(currentDisplayTransactions);
 }
 
@@ -265,9 +270,17 @@ function applyFilters() {
 function selectMonth(month) {
   if (month === selectedMonth) return;
   selectedMonth = month;
+  document.getElementById('filter-month').value = month;
   disabledCategories = new Set();
   disabledSources = new Set();
-  updateHistoricalChartEmphasis();
+  if (typeof Chart !== 'undefined') {
+    if (!historicalMonths.includes(month)) {
+      chartInstances.bar?.destroy();
+      renderSpendingOverTime(currentDisplayTransactions);
+    } else {
+      updateHistoricalChartEmphasis();
+    }
+  }
   renderMonthScoped(currentDisplayTransactions);
 }
 
@@ -320,11 +333,10 @@ function renderLifetimeStats(transactions) {
  */
 function renderMonthStats(transactions) {
   const monthTxns = monthTransactions(transactions);
-  const monthLabel = formatMonthLabel(selectedMonth);
 
-  document.getElementById('stat-label-total-month').textContent = `Total Spent (${monthLabel})`;
-  document.getElementById('stat-label-avg-day-month').textContent = `Avg Spent / Day (${monthLabel})`;
-  document.getElementById('stat-label-refunds-month').textContent = `Refunds/Credits (${monthLabel})`;
+  document.getElementById('stat-label-total-month').textContent = `Total spending`;
+  document.getElementById('stat-label-avg-day-month').textContent = `Average per day`;
+  document.getElementById('stat-label-refunds-month').textContent = `Refunds & credits`;
 
   const totalSpentMonth = -monthTxns.filter(t => t.amount < 0).reduce((sum, t) => sum + t.amount, 0);
   const totalRefundsMonth = monthTxns.filter(t => t.amount >= 0).reduce((sum, t) => sum + t.amount, 0);
@@ -348,39 +360,34 @@ function renderMonthStats(transactions) {
  */
 function renderMonthScoped(transactions) {
   renderMonthStats(transactions);
-  document.getElementById('analytics-scope-label').textContent = `Showing: ${formatMonthLabel(selectedMonth)}`;
+  document.getElementById('analytics-scope-label').textContent =
+    `${monthLabel(selectedMonth)}${selectedMonth === monthKey() ? ' · Month in progress' : ''}`;
+  const categoryMap = buildCatMap(allCategories);
+  const entries = capAndAggregate(monthSpendTransactions(transactions),
+    t => getCategoryLabel(t, categoryMap), categoryColorMap, CATEGORY_CAP);
+  const top = entries.find(entry => entry.label !== 'Other');
+  document.getElementById('analytics-insight').hidden = !top;
+  if (top) document.getElementById('analytics-insight-text').textContent =
+    `${top.label} had the most spending this month at ${formatCurrency(top.amount)}.`;
+
+  if (typeof Chart === 'undefined') {
+    showEmptyState('chart-spending-over-time', null, 'Chart library could not load.');
+    showEmptyState('chart-category-pie', 'legend-category-pie', 'Chart library could not load.');
+    showEmptyState('chart-sankey', null, 'Chart library could not load.');
+    showEmptyState('chart-by-source', 'legend-by-source', 'Chart library could not load.');
+    return;
+  }
   renderCategoryPie(transactions, allCategories);
   renderSankey(transactions, allCategories);
   renderBySource(transactions);
 }
 
-/**
- * Returns the number of days in a given YYYY-MM month string
- */
-function daysInMonth(monthStr) {
-  const [year, month] = monthStr.split('-').map(Number);
-  return new Date(year, month, 0).getDate();
+function availableMonths() {
+  return [...new Set([...recentMonths(), ...allTransactions.map(t => t.date.slice(0, 7))])].sort().reverse();
 }
 
-/**
- * Returns last 12 calendar month keys as YYYY-MM strings
- */
-function getLast12Months() {
-  const now = new Date();
-  const months = [];
-  for (let i = 11; i >= 0; i--) {
-    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-    months.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
-  }
-  return months;
-}
-
-/**
- * Format YYYY-MM to short display label
- */
-function formatMonthLabel(m) {
-  const [year, month] = m.split('-').map(Number);
-  return new Date(year, month - 1, 1).toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+function formatMonthLabel(month) {
+  return monthLabel(month, { month: 'short', year: 'numeric' });
 }
 
 /**
@@ -391,7 +398,10 @@ function formatMonthLabel(m) {
  * legend, keeping the "which month is selected" signal purely visual.
  */
 function renderSpendingOverTime(transactions) {
-  historicalMonths = getLast12Months();
+  historicalMonths = recentMonths();
+  if (!historicalMonths.includes(selectedMonth)) {
+    historicalMonths = recentMonths(12, new Date(`${selectedMonth}-01T00:00:00`));
+  }
 
   const byMonth = {};
   for (const t of transactions) {
@@ -486,6 +496,8 @@ function showEmptyState(canvasId, legendId, message) {
 function renderCategoryPie(transactions, categories) {
   const catMap = buildCatMap(categories);
   const monthTx = monthSpendTransactions(transactions);
+  const center = document.getElementById('category-total');
+  center.hidden = monthTx.length === 0;
 
   if (chartInstances['pie']) { chartInstances['pie'].destroy(); delete chartInstances['pie']; }
 
@@ -497,26 +509,42 @@ function renderCategoryPie(transactions, categories) {
   const entries = capAndAggregate(monthTx, t => getCategoryLabel(t, catMap), categoryColorMap, CATEGORY_CAP);
   const visible = entries.filter(e => !disabledCategories.has(e.label));
 
+  const total = entries.reduce((sum, entry) => sum + entry.amount, 0);
+  const visibleTotal = visible.reduce((sum, entry) => sum + entry.amount, 0);
+  const useBars = entries.length >= CATEGORY_CAP + 1;
+  center.hidden = useBars;
+  center.innerHTML = `<span>${visible.length === entries.length ? 'Total spending' : 'Visible spending'}</span><strong>${formatCurrency(visibleTotal)}</strong>`;
   const ctx = document.getElementById('chart-category-pie').getContext('2d');
   chartInstances['pie'] = new Chart(ctx, {
-    type: 'pie',
+    type: useBars ? 'bar' : 'doughnut',
     data: {
       labels: visible.map(e => e.label),
       datasets: [{
         data: visible.map(e => e.amount),
         backgroundColor: visible.map(e => e.color + 'cc'),
         borderColor: CHART_CARD_BG,
-        borderWidth: 2
+        borderWidth: useBars ? 0 : 2,
+        borderRadius: useBars ? 5 : 0
       }]
     },
     options: {
       responsive: true,
       maintainAspectRatio: false,
+      ...(useBars ? {
+        indexAxis: 'y',
+        scales: {
+          x: { grid: { color: CHART_GRID_COLOR }, ticks: { callback: value => formatCurrency(value) } },
+          y: { grid: { display: false }, ticks: { callback: function (value) {
+            const label = this.getLabelForValue(value);
+            return label.length > 20 ? `${label.slice(0, 18)}…` : label;
+          } } },
+        },
+      } : { cutout: '72%' }),
       plugins: {
         legend: { display: false },
         tooltip: {
           callbacks: {
-            label: ctx => `${ctx.label}: ${formatCurrency(ctx.parsed)}`,
+            label: ctx => `${ctx.label}: ${formatCurrency(useBars ? ctx.parsed.x : ctx.parsed)}`,
             afterLabel: ctx => otherBreakdownLines(visible, ctx.label)
           }
         }
@@ -529,7 +557,10 @@ function renderCategoryPie(transactions, categories) {
     if (disabled) disabledCategories.add(label);
     else disabledCategories.delete(label);
     renderCategoryPie(currentDisplayTransactions, allCategories);
-  });
+    renderSankey(currentDisplayTransactions, allCategories);
+  }, Object.fromEntries(entries.map(entry => [entry.label,
+    `${formatCurrency(entry.amount)} · ${Math.round(total ? entry.amount / total * 100 : 0)}%`
+  ])));
 }
 
 /**
@@ -551,6 +582,11 @@ function renderSankey(transactions, categories) {
   const entries = capAndAggregate(monthTx, t => getCategoryLabel(t, catMap), categoryColorMap, CATEGORY_CAP);
   const visible = entries.filter(e => !disabledCategories.has(e.label));
 
+  if (visible.length === 0) {
+    showEmptyState('chart-sankey', null, 'No visible categories');
+    return;
+  }
+  const totalFlow = visible.reduce((sum, entry) => sum + entry.amount, 0);
   const TOTAL_NODE = 'Total Spending';
   const sankeyData = visible.map(e => ({ from: TOTAL_NODE, to: e.label, flow: e.amount }));
   const colorByLabel = Object.fromEntries(visible.map(e => [e.label, e.color]));
@@ -564,7 +600,10 @@ function renderSankey(transactions, categories) {
         data: sankeyData,
         colorFrom: () => ACCENT_COLOR,
         colorTo: (c) => colorByLabel[c.dataset.data[c.dataIndex].to] || OTHER_COLOR,
-        colorMode: 'gradient'
+        colorMode: 'gradient',
+        alpha: 0.46,
+        color: Chart.defaults.color,
+        nodePadding: 14
       }]
     },
     options: {
@@ -573,7 +612,7 @@ function renderSankey(transactions, categories) {
       plugins: {
         tooltip: {
           callbacks: {
-            label: ctx => `${ctx.raw.to}: ${formatCurrency(ctx.raw.flow)}`,
+            label: ctx => `${ctx.raw.to}: ${formatCurrency(ctx.raw.flow)} · ${Math.round(totalFlow ? ctx.raw.flow / totalFlow * 100 : 0)}%`,
             afterLabel: ctx => otherBreakdownLines(visible, ctx.raw.to)
           }
         }
@@ -646,7 +685,7 @@ function renderBySource(transactions) {
 /**
  * Render interactive checkbox legend below a chart
  */
-function renderLegend(containerId, allLabels, colorMap, disabledSet, onToggle) {
+function renderLegend(containerId, allLabels, colorMap, disabledSet, onToggle, details = {}) {
   const container = document.getElementById(containerId);
   container.innerHTML = allLabels.map(label => {
     const isDisabled = disabledSet.has(label);
@@ -656,7 +695,8 @@ function renderLegend(containerId, allLabels, colorMap, disabledSet, onToggle) {
       <label class="legend-item${isDisabled ? ' legend-item--disabled' : ''}">
         <input type="checkbox" ${isDisabled ? '' : 'checked'} data-label="${safeLabel}">
         <span class="legend-color" style="background:${color}"></span>
-        <span>${label}</span>
+        <span>${escapeHTML(label)}</span>
+        ${details[label] ? `<span class="legend-amount">${details[label]}</span>` : ''}
       </label>
     `;
   }).join('');

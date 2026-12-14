@@ -9,10 +9,11 @@ import { Notification } from '../components/notification.js';
 const THEMES = [
   {
     id: 'default',
-    name: 'Default',
+    name: 'Light',
     // diagonal split: primary color | body background
-    swatch: 'linear-gradient(135deg, #4A90E2 50%, #F9FAFB 50%)',
+    swatch: 'linear-gradient(135deg, #635BDB 50%, #F7F7FA 50%)',
   },
+  { id: 'system', name: 'System', swatch: 'linear-gradient(135deg, #F7F7FA 50%, #111118 50%)' },
   {
     id: 'vibrant',
     name: 'Vibrant',
@@ -26,7 +27,7 @@ const THEMES = [
   {
     id: 'dark',
     name: 'Dark',
-    swatch: 'linear-gradient(135deg, #1E293B 50%, #0F172A 50%)',
+    swatch: 'linear-gradient(135deg, #242430 50%, #111118 50%)',
   },
   {
     id: 'cyberpunk',
@@ -119,6 +120,7 @@ function renderThemePicker() {
     btn.className = 'theme-option' + (theme.id === current ? ' active' : '');
     btn.type = 'button';
     btn.setAttribute('aria-label', `${theme.name} theme`);
+    btn.setAttribute('aria-pressed', String(theme.id === current));
 
     btn.innerHTML = `
       <div class="theme-swatch" style="background:${theme.swatch}">
@@ -129,8 +131,10 @@ function renderThemePicker() {
 
     btn.addEventListener('click', () => {
       applyTheme(theme.id);
-      container.querySelectorAll('.theme-option').forEach(el => el.classList.remove('active'));
-      btn.classList.add('active');
+      container.querySelectorAll('.theme-option').forEach(el => {
+        el.classList.toggle('active', el === btn);
+        el.setAttribute('aria-pressed', String(el === btn));
+      });
     });
 
     container.appendChild(btn);
@@ -141,13 +145,8 @@ function renderThemePicker() {
  * Apply a theme by setting the data-theme attribute and persisting to localStorage
  */
 function applyTheme(themeId) {
-  if (themeId === 'default') {
-    document.documentElement.removeAttribute('data-theme');
-    localStorage.removeItem('financeTracker:theme');
-  } else {
-    document.documentElement.setAttribute('data-theme', themeId);
-    localStorage.setItem('financeTracker:theme', themeId);
-  }
+  localStorage.setItem('financeTracker:theme', themeId);
+  window.applyFinanceTheme(themeId);
 }
 
 /**

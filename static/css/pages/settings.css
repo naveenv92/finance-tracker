@@ -152,3 +152,9 @@
   font-weight: var(--font-weight-medium);
   color: var(--gray-700);
 }
+
+.settings-container { max-width: 880px; }
+.settings-section { padding: 17px 19px; margin-bottom: 14px; }
+.settings-section h2 { margin-bottom: 13px; }
+.theme-picker { gap: 8px; }
+@media (max-width: 550px) { .backup-item { flex-wrap: wrap; } }

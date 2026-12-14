@@ -17,22 +17,23 @@
   <link rel="stylesheet" href="css/pages/landing.css">
 </head>
 <body>
+  <script src="js/core/icons.js"></script>
   <div class="landing-container">
     <div class="landing-content">
       <header class="landing-header">
         <h1 class="landing-title">Finance Tracker</h1>
-        <p class="landing-subtitle">Manage your personal finances with ease</p>
+        <p class="landing-subtitle">Open a workspace to review transactions and see your spending.</p>
       </header>
 
       <div class="database-grid">
         <!-- Create New Database -->
         <div class="database-section">
           <h2 class="database-section-title">
-            <span class="database-section-icon">➕</span>
+            <svg class="database-section-icon" width="20" height="20" aria-hidden="true"><use href="#icon-plus"/></svg>
             Create New Database
           </h2>
           <div class="create-database-area">
-            <div class="create-database-icon">📊</div>
+
             <p class="create-database-text">Start tracking your finances by creating a new database</p>
             <button class="btn btn-primary btn-large" id="create-db-btn">Create Database</button>
           </div>
@@ -41,7 +42,7 @@
         <!-- Load Existing Database -->
         <div class="database-section">
           <h2 class="database-section-title">
-            <span class="database-section-icon">📂</span>
+            <svg class="database-section-icon" width="20" height="20" aria-hidden="true"><use href="#icon-change-db"/></svg>
             Load Existing Database
           </h2>
           <div id="database-list"></div>

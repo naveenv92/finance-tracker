@@ -58,6 +58,10 @@ export class Modal {
     const modal = document.createElement('div');
     modal.className = 'modal';
     modal.id = this.id;
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.setAttribute('aria-labelledby', `${this.id}-title`);
+    modal.tabIndex = -1;
 
     // Create header
     const header = document.createElement('div');
@@ -65,6 +69,7 @@ export class Modal {
 
     const titleEl = document.createElement('h3');
     titleEl.className = 'modal-title';
+    titleEl.id = `${this.id}-title`;
     titleEl.textContent = this.title;
 
     const closeBtn = document.createElement('button');
@@ -118,10 +123,21 @@ export class Modal {
       }
     });
 
-    // Close on Escape key
     this.escapeHandler = (e) => {
+      if ([...document.querySelectorAll('.modal-overlay')].at(-1) !== this.overlay) return;
       if (e.key === 'Escape') {
         this.close();
+        return;
+      }
+      if (e.key !== 'Tab') return;
+      const controls = [...this.element.querySelectorAll('button, a[href], input, select, textarea, [tabindex="0"]')]
+        .filter(control => !control.matches(':disabled') && control.getClientRects().length);
+      const first = controls[0];
+      const last = controls.at(-1);
+      if (!first || !this.element.contains(document.activeElement) ||
+          (e.shiftKey ? document.activeElement === first : document.activeElement === last)) {
+        e.preventDefault();
+        (e.shiftKey ? last || this.element : first || this.element).focus();
       }
     };
 
@@ -136,16 +152,13 @@ export class Modal {
       this.render();
     }
 
+    this.returnFocus = document.activeElement;
     document.body.appendChild(this.overlay);
     document.addEventListener('keydown', this.escapeHandler);
 
-    // Focus first input
-    setTimeout(() => {
-      const firstInput = this.element.querySelector('input, select, textarea');
-      if (firstInput) {
-        firstInput.focus();
-      }
-    }, 100);
+    const firstInput = [...this.element.querySelectorAll('input, select, textarea')]
+      .find(input => !input.matches(':disabled') && input.getClientRects().length);
+    (firstInput || this.element).focus();
 
     return this;
   }
@@ -154,7 +167,7 @@ export class Modal {
    * Close the modal
    */
   close() {
-    if (!this.overlay) return;
+    if (!this.overlay || this.overlay.classList.contains('closing') || this.submitting) return;
 
     this.overlay.classList.add('closing');
 
@@ -163,6 +176,7 @@ export class Modal {
         this.overlay.parentNode.removeChild(this.overlay);
       }
       document.removeEventListener('keydown', this.escapeHandler);
+      if (this.returnFocus?.isConnected) this.returnFocus.focus();
     }, 250);
 
     return this;
@@ -172,21 +186,21 @@ export class Modal {
    * Handle submit button click
    */
   async handleSubmit() {
-    console.log('handleSubmit called, submitHandler exists:', !!this.submitHandler);
-    if (this.submitHandler) {
-      const result = await this.submitHandler(this);
-      console.log('Submit handler returned:', result);
-      // Close modal unless handler returns false
-      if (result !== false) {
-        console.log('Closing modal because result is not false');
-        this.close();
-      } else {
-        console.log('Keeping modal open because result is false');
-      }
-    } else {
-      console.log('No submit handler, closing modal');
-      this.close();
+    if (this.submitting) return;
+    const button = this.element.querySelector('.modal-footer .btn-primary');
+    this.submitting = true;
+    button.disabled = true;
+    this.element.setAttribute('aria-busy', 'true');
+    let result;
+    try {
+      result = await this.submitHandler?.(this);
+    } finally {
+      this.submitting = false;
+      button.disabled = false;
+      this.element.removeAttribute('aria-busy');
     }
+    if (result !== false) this.close();
+
   }
 
   /**

@@ -3,12 +3,16 @@
  */
 
 import { AppState } from '../core/state.js';
-import { TransactionAPI, CategoryAPI, SettingsAPI, TemplateAPI, MerchantMappingAPI } from '../core/api.js';
+import { TransactionAPI, CategoryAPI, SettingsAPI, TemplateAPI, MerchantMappingAPI, SettlementAPI } from '../core/api.js';
 import { Modal } from '../components/modal.js';
 import { Notification } from '../components/notification.js';
 import { CSVParser } from '../utils/csv-parser.js';
 import { DateFormatter } from '../utils/date-formatter.js';
-import { cleanMerchantName, escapeHTML } from '../utils/helpers.js';
+import { cleanMerchantName, escapeHTML, formatCurrency } from '../utils/helpers.js';
+import { updateReviewCount } from '../components/sidebar.js';
+import { categoryAppearance, categoryColor } from '../components/category.js';
+import { computeNetBalances } from '../utils/balances.js';
+import { monthKey, monthLabel, recentMonths } from '../utils/month.js';
 import {
   isValidCategoryName,
   isValidHexColor,
@@ -43,121 +47,155 @@ async function init() {
 
   document.getElementById('db-name').textContent = database.name;
 
-  await renderStats();
   renderActions();
-  setupEventListeners();
+  await renderStats();
 
   // Auto-open modal from sidebar link (e.g. ?modal=import)
   const urlModal = new URLSearchParams(window.location.search).get('modal');
   if (urlModal === 'import') window.showImportCSVModal();
   else if (urlModal === 'categories') window.showCategoriesModal();
   else if (urlModal === 'templates') window.showTemplatesModal();
+  else if (urlModal === 'mappings') window.showMerchantMappingsModal();
 }
 
-/**
- * Setup event listeners
- */
-function setupEventListeners() {
-  document.getElementById('change-db-btn').addEventListener('click', async () => {
-    await AppState.clearActiveDatabase();
-    window.location.href = 'index.html';
-  });
-}
+const overviewIcon = name => `<svg width="17" height="17" aria-hidden="true"><use href="#icon-${name}"/></svg>`;
 
-/**
- * Render statistics cards
- */
 async function renderStats() {
   const dbId = AppState.getActiveDatabaseId();
-
-  let transactions = [];
-  let categories = [];
-  let templates = [];
-
+  const stats = document.getElementById('stats-grid');
+  const period = document.getElementById('overview-period');
   try {
-    [transactions, categories, templates] = await Promise.all([
+    const [transactions, categories, settings, settlements] = await Promise.all([
       TransactionAPI.getAll(dbId),
       CategoryAPI.getAll(dbId),
-      TemplateAPI.getAll(dbId),
+      SettingsAPI.get(dbId).catch(() => null),
+      SettlementAPI.getAll(dbId).catch(() => null),
     ]);
+    const owner = settings?.ownerName?.trim().split(/\s+/)[0];
+    document.getElementById('overview-greeting').textContent = owner ? `Hey, ${owner}` : 'Overview';
+    const unreviewed = transactions.filter(t => !t.reviewed).length;
+    updateReviewCount(unreviewed);
+    const reviewed = transactions.filter(t => t.reviewed);
+    const categoriesById = new Map(categories.map(category => [category.id, category]));
+    const balances = settlements ? computeNetBalances(reviewed, settlements) : null;
+    const months = [...new Set([...recentMonths(), ...reviewed.map(t => t.date.slice(0, 7))])].sort().reverse();
+    const selected = period.value || monthKey();
+    period.innerHTML = months.map(month => `<option value="${escapeHTML(month)}">${monthLabel(month)}</option>`).join('');
+    period.value = months.includes(selected) ? selected : monthKey();
+    period.onchange = () => renderOverview(period.value, reviewed, unreviewed, categoriesById, balances);
+    period.onchange();
   } catch (error) {
-    console.error('Error loading stats:', error);
+    stats.innerHTML = '<p class="card">Spending overview could not load. <a href="dashboard.html">Try again</a></p>';
+    console.error('Failed to load overview:', error);
+  } finally {
+    stats.setAttribute('aria-busy', 'false');
   }
-
-  const unreviewed = transactions.filter(t => !t.reviewed).length;
-
-  const statsHTML = `
-    <div class="card stats-card">
-      <div class="stats-value">${transactions.length}</div>
-      <div class="stats-label">Total Transactions</div>
-    </div>
-    <div class="card stats-card">
-      <div class="stats-value" style="color: ${unreviewed > 0 ? 'var(--color-warning)' : 'var(--color-success)'}">
-        ${unreviewed}
-      </div>
-      <div class="stats-label">Unreviewed</div>
-    </div>
-    <div class="card stats-card">
-      <div class="stats-value">${categories.length}</div>
-      <div class="stats-label">Categories</div>
-    </div>
-    <div class="card stats-card">
-      <div class="stats-value">${templates.length}</div>
-      <div class="stats-label">CSV Templates</div>
-    </div>
-  `;
-
-  document.getElementById('stats-grid').innerHTML = statsHTML;
 }
 
-/**
- * Render action cards
- */
-function renderActions() {
-  const actionsHTML = `
-    <div class="card action-card" onclick="showImportCSVModal()">
-      <div class="action-card-icon">📥</div>
-      <div class="action-card-title">Import CSV</div>
-      <div class="action-card-description">Upload a CSV file to import transactions</div>
-    </div>
-    <div class="card action-card" onclick="window.location.href='review.html'">
-      <div class="action-card-icon">✏️</div>
-      <div class="action-card-title">Review Transactions</div>
-      <div class="action-card-description">Categorize and review imported transactions</div>
-    </div>
-    <div class="card action-card" onclick="window.location.href='transactions.html'">
-      <div class="action-card-icon">📊</div>
-      <div class="action-card-title">View Transactions</div>
-      <div class="action-card-description">Browse all transactions in table format</div>
-    </div>
-    <div class="card action-card" onclick="window.location.href='analytics.html'">
-      <div class="action-card-icon">📈</div>
-      <div class="action-card-title">Analytics</div>
-      <div class="action-card-description">View spending insights and charts</div>
-    </div>
-    <div class="card action-card" onclick="window.location.href='settle.html'">
-      <div class="action-card-icon">🤝</div>
-      <div class="action-card-title">Settle Debts</div>
-      <div class="action-card-description">See who owes who and record settlements</div>
-    </div>
-    <div class="card action-card" onclick="showCategoriesModal()">
-      <div class="action-card-icon">🏷️</div>
-      <div class="action-card-title">Manage Categories</div>
-      <div class="action-card-description">Create and organize transaction categories</div>
-    </div>
-    <div class="card action-card" onclick="showTemplatesModal()">
-      <div class="action-card-icon">📋</div>
-      <div class="action-card-title">Manage Templates</div>
-      <div class="action-card-description">Create and manage CSV import templates</div>
-    </div>
-    <div class="card action-card" onclick="showMerchantMappingsModal()">
-      <div class="action-card-icon">🏪</div>
-      <div class="action-card-title">Manage Merchant Mappings</div>
-      <div class="action-card-description">Auto-rename merchants and fix them everywhere</div>
+function renderOverview(month, transactions, unreviewed, categories, balances) {
+  const monthTransactions = transactions.filter(t => t.date.startsWith(month));
+  const outgoing = monthTransactions.filter(t => t.amount < 0);
+  const spent = outgoing.reduce((total, t) => total - t.amount, 0);
+  const incoming = monthTransactions.reduce((total, t) => total + Math.max(0, t.amount), 0);
+  const days = monthTransactions.map(t => t.date).sort();
+  const average = days.length ? spent / (Number(days.at(-1).slice(-2)) - Number(days[0].slice(-2)) + 1) : 0;
+  const analytics = `analytics.html?month=${encodeURIComponent(month)}`;
+  const previousMonth = recentMonths(2, new Date(`${month}-01T00:00:00`))[0];
+  const previousTransactions = transactions.filter(t => t.date.startsWith(previousMonth));
+  const previousSpending = previousTransactions.reduce((total, t) => total - Math.min(0, t.amount), 0);
+  const comparison = month < monthKey() && monthTransactions.length && previousSpending > 0
+    ? `${spent >= previousSpending ? '+' : '−'}${Math.abs((spent - previousSpending) / previousSpending * 100).toFixed(1)}% vs. ${monthLabel(previousMonth, { month: 'short' })}`
+    : '';
+  const stats = document.getElementById('stats-grid');
+  stats.innerHTML = `
+    <div class="overview-bento">
+      <section class="overview-feature">
+        <div class="overview-feature-top"><span>${overviewIcon('analytics')} Total spending</span><span>${monthLabel(month)}</span></div>
+        <div class="overview-total-line">
+          <strong class="overview-total">${formatCurrency(spent)}</strong>
+          ${comparison ? `<span class="overview-comparison">${comparison}</span>` : ''}
+        </div>
+        <div class="overview-feature-footer">
+          <span>Average daily spending <strong>${formatCurrency(average)}</strong></span>
+          <a href="${analytics}">Spending insights <span aria-hidden="true">↗</span></a>
+        </div>
+      </section>
+      <a class="card overview-inbox" href="review.html">
+        <span class="overview-icon ${unreviewed ? '' : 'overview-icon-success'}">${overviewIcon(unreviewed ? 'review' : 'check')}</span>
+        <div><h2>${unreviewed ? `${unreviewed} to review` : 'All caught up!'}</h2>
+        <p>${unreviewed ? 'Open your review inbox' : 'Every transaction has been reviewed.'}</p></div>
+        <span aria-hidden="true">↗</span>
+      </a>
+      <div class="card overview-small"><span>Refunds &amp; credits</span><strong class="amount-incoming">${formatCurrency(incoming)}</strong></div>
+      <a class="card overview-small" href="transactions.html"><span>Transactions tracked</span><strong>${transactions.length + unreviewed}</strong></a>
     </div>
   `;
 
-  document.getElementById('actions-grid').innerHTML = actionsHTML;
+  const trendMonths = recentMonths(6, new Date(`${month}-01T00:00:00`));
+  const trend = trendMonths.map(key => transactions.reduce((total, t) =>
+    t.date.startsWith(key) && t.amount < 0 ? total - t.amount : total, 0));
+  const max = Math.max(...trend, 1);
+  const categoryTotals = new Map();
+  const merchantTotals = new Map();
+  for (const t of outgoing) {
+    const id = t.categoryId || '';
+    categoryTotals.set(id, (categoryTotals.get(id) || 0) - t.amount);
+    merchantTotals.set(t.merchant, (merchantTotals.get(t.merchant) || 0) - t.amount);
+  }
+  const top = totals => [...totals].sort((a, b) => b[1] - a[1]).slice(0, 5);
+  const empty = '<p class="overview-empty">No reviewed spending for this period.</p>';
+  document.getElementById('overview-details').innerHTML = `
+    <section class="card overview-trend">
+      <header class="overview-card-header"><h2>Spending trend</h2><a href="${analytics}">View analytics ↗</a></header>
+      <div class="overview-bars">${trendMonths.map((key, index) => `
+        <a class="overview-bar${key === month ? ' current' : ''}" href="analytics.html?month=${encodeURIComponent(key)}"
+          aria-label="${monthLabel(key)}, ${formatCurrency(trend[index])}" title="${monthLabel(key)} · ${formatCurrency(trend[index])}">
+          <span class="overview-bar-track"><span style="height:${trend[index] / max * 100}%"></span></span>
+          <span>${monthLabel(key, { month: 'short' })}</span>
+        </a>`).join('')}</div>
+    </section>
+    <section class="card">
+      <header class="overview-card-header"><h2>Top categories</h2><a href="${analytics}">Explore ↗</a></header>
+      ${top(categoryTotals).map(([id, value]) => `
+        <div class="overview-category-row">
+          <div>${categoryAppearance(categories.get(id))}<strong>${formatCurrency(value)}</strong></div>
+          <span class="overview-category-track"><span style="width:${value / spent * 100}%;background:${categoryColor(categories.get(id))}"></span></span>
+        </div>`).join('') || empty}
+    </section>
+    <section class="card">
+      <header class="overview-card-header"><h2>Recent transactions</h2><a href="transactions.html">View all ↗</a></header>
+      ${monthTransactions.slice(0, 6).map(t => `
+        <a class="overview-row" href="transactions.html?transaction=${encodeURIComponent(t.id)}">
+          ${categoryAppearance(categories.get(t.categoryId), true)}
+          <span><strong>${escapeHTML(t.merchant)}</strong><small>${escapeHTML(t.source || DateFormatter.toDisplay(t.date))}</small></span>
+          <strong class="${t.amount > 0 ? 'amount-incoming' : ''}">${formatCurrency(t.amount)}</strong>
+        </a>`).join('') || '<p class="overview-empty">No reviewed transactions for this period.</p>'}
+    </section>
+    <div class="overview-side">
+      <section class="card">
+        <header class="overview-card-header"><h2>Top merchants</h2></header>
+        ${top(merchantTotals).map(([name, value]) => `<a class="overview-row" href="transactions.html?search=${encodeURIComponent(name)}"><span>${escapeHTML(name)}</span><strong>${formatCurrency(value)}</strong></a>`).join('') || empty}
+      </section>
+      <section class="card">
+        <header class="overview-card-header"><h2>Shared expenses</h2><a href="settle.html">Settle up ↗</a></header>
+        ${balances?.slice(0, 3).map(balance => `<a class="overview-row" href="settle.html"><span>${escapeHTML(balance.from)} owes ${escapeHTML(balance.to)}</span><strong>${formatCurrency(balance.amount)}</strong></a>`).join('') ||
+          `<p class="overview-empty">${balances ? 'No outstanding balances.' : 'Balances could not load.'}</p>`}
+      </section>
+    </div>
+  `;
+}
+
+function renderActions() {
+  const actions = [
+    ['import', 'Import CSV', 'dashboard.html?modal=import'],
+    ['plus', 'Add transaction', 'transactions.html?add=1'],
+    ['review', 'Review transactions', 'review.html'],
+    ['settle', 'Settle debts', 'settle.html'],
+    ['analytics', 'View analytics', 'analytics.html'],
+  ];
+  document.getElementById('actions-grid').innerHTML = actions.map(([icon, label, href]) =>
+    `<a class="btn btn-secondary" href="${href}">${overviewIcon(icon)}${label}</a>`
+  ).join('');
 }
 
 async function loadDefaultTemplateOwner(dbId) {
@@ -210,7 +248,7 @@ window.showImportCSVModal = async function() {
       <div class="form-group">
         <label class="form-label required">CSV File</label>
         <div class="file-upload-area" id="csv-drop-zone" role="button" tabindex="0" aria-label="Upload CSV file">
-          <div class="file-upload-icon">📄</div>
+          <div class="file-upload-icon">${overviewIcon('import')}</div>
           <div class="file-upload-text">Drop your CSV here or <span style="color:var(--color-primary);font-weight:var(--font-weight-medium)">browse</span></div>
           <div class="file-upload-hint" id="csv-file-hint">Accepts .csv files</div>
         </div>
@@ -233,6 +271,8 @@ window.showImportCSVModal = async function() {
         `).join('')}
         <span class="form-help">Choose the template that matches your CSV format</span>
       </fieldset>
+      <div class="import-preview" id="import-preview" hidden></div>
+      <p class="import-status" id="import-status" role="status"></p>
     </form>
   `;
 
@@ -240,77 +280,74 @@ window.showImportCSVModal = async function() {
   modal.setSubmitText('Import');
 
   modal.setSubmitHandler(async () => {
-    const fileInput = document.getElementById('csv-file');
-    const file = fileInput.files[0];
+    const file = document.getElementById('csv-file').files[0];
+    const status = document.getElementById('import-status');
+    const fail = message => {
+      status.className = 'import-status text-error';
+      status.textContent = message;
+      return false;
+    };
     const templateId = document.querySelector('#import-csv-form input[name="templateId"]:checked')?.value;
 
     if (!file || !templateId) {
-      Notification.error('Please select a file and template');
-      return false;
+      return fail('Choose a CSV file and a template.');
     }
 
     if (!isValidCSVFile(file)) {
-      Notification.error('Please select a valid CSV file');
-      return false;
+      return fail('Choose a valid CSV file.');
     }
 
     const template = templates.find(t => t.id === templateId);
     if (!template) {
-      Notification.error('Template not found');
-      return false;
+      return fail('Template not found.');
     }
 
-    return new Promise((resolve) => {
-      const reader = new FileReader();
-      reader.onload = async (e) => {
-        const csvText = e.target.result;
-        const { headers, rows } = CSVParser.parse(csvText);
-
-        // Validate columns
-        const validation = CSVParser.validateColumns(headers, template);
-        if (!validation.isValid) {
-          Notification.error(`Missing columns: ${validation.missing.join(', ')}`);
-          resolve(false);
-          return;
-        }
-
-        try {
-          const transactions = rows.map((row, index) => {
-            let amount;
-            try {
-              amount = CSVParser.getAmount(row, template);
-            } catch (error) {
-              throw new Error(`Data row ${index + 1}: ${error.message}`);
-            }
-            return {
-              date: DateFormatter.standardize(CSVParser.getValue(row, template.dateColumn), template.dateFormat),
-              merchant: cleanMerchantName(CSVParser.getValue(row, template.merchantColumn)),
-              originalMerchant: CSVParser.getValue(row, template.merchantColumn),
-              amount,
-              categoryId: null,
-              splits: '[]',
-              reviewed: false,
-              notes: '',
-              source: template.name
-            };
-          });
-
-          const result = await TransactionAPI.importMany(dbId, transactions);
-          const { imported, duplicates } = result;
-          if (duplicates > 0) {
-            Notification.success(`Imported ${imported} transaction${imported !== 1 ? 's' : ''} (${duplicates} flagged as possible duplicate${duplicates !== 1 ? 's' : ''})`);
-          } else {
-            Notification.success(`Imported ${imported} transaction${imported !== 1 ? 's' : ''}`);
-          }
-          await renderStats();
-          resolve(true);
-        } catch (error) {
-          Notification.error('Failed to import transactions: ' + error.message);
-          resolve(false);
-        }
+    status.className = 'import-status';
+    status.textContent = 'Reading and validating CSV…';
+    modal.setSubmitText('Importing…');
+    try {
+      const { headers, rows } = CSVParser.parse(await file.text());
+      const validation = CSVParser.validateColumns(headers, template);
+      if (!validation.isValid) return fail(`Missing columns: ${validation.missing.join(', ')}`);
+    const transactions = rows.map((row, index) => {
+      let amount;
+      try {
+        amount = CSVParser.getAmount(row, template);
+      } catch (error) {
+        throw new Error(`Data row ${index + 1}: ${error.message}`);
+      }
+      return {
+        date: DateFormatter.standardize(CSVParser.getValue(row, template.dateColumn), template.dateFormat),
+        merchant: cleanMerchantName(CSVParser.getValue(row, template.merchantColumn)),
+        originalMerchant: CSVParser.getValue(row, template.merchantColumn),
+        amount,
+        categoryId: null,
+        splits: '[]',
+        reviewed: false,
+        notes: '',
+        source: template.name
       };
-      reader.readAsText(file);
     });
+
+      status.textContent = `Importing ${transactions.length} transactions…`;
+      const { imported, duplicates } = await TransactionAPI.importMany(dbId, transactions);
+      modal.updateContent(`
+        <div class="import-summary" tabindex="-1">
+          <span class="overview-icon overview-icon-success">${overviewIcon('check')}</span>
+          <h3>${imported} transaction${imported === 1 ? '' : 's'} imported</h3>
+          <p>${duplicates ? `${duplicates} flagged as possible duplicates.` : 'Ready for review.'}</p>
+          <a class="btn btn-secondary" href="review.html">Open review inbox</a>
+        </div>
+      `);
+      modal.element.querySelector('.import-summary').focus();
+      modal.setSubmitHandler(null);
+      await renderStats();
+      return false;
+    } catch (error) {
+      return fail(`Import failed: ${error.message}`);
+    } finally {
+      modal.setSubmitText(modal.element.querySelector('.import-summary') ? 'Done' : 'Import');
+    }
   });
 
   modal.show();
@@ -320,7 +357,26 @@ window.showImportCSVModal = async function() {
   const fileInput = document.getElementById('csv-file');
   const fileHint = document.getElementById('csv-file-hint');
 
-  const updateDropZone = (file) => {
+  const preview = document.getElementById('import-preview');
+  const updateDropZone = async (file) => {
+    preview.hidden = true;
+    if (file && isValidCSVFile(file)) {
+      try {
+        // Preview a bounded sample so choosing large files remains responsive.
+        const { headers, rows } = CSVParser.parse(await file.slice(0, 8192).text());
+        if (fileInput.files[0] === file && headers.length) {
+          preview.innerHTML = `<strong>File preview</strong>
+            <div tabindex="0" class="import-preview-scroll"><table><thead><tr>
+              ${headers.map(header => `<th scope="col">${escapeHTML(header)}</th>`).join('')}
+            </tr></thead><tbody>${rows.slice(0, 2).map(row => `<tr>${headers.map(header =>
+              `<td>${escapeHTML(CSVParser.getValue(row, header))}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+          preview.hidden = false;
+        }
+      } catch (error) {
+        console.error('CSV preview could not be read:', error);
+      }
+    }
+    if (fileInput.files[0] !== file && file) return;
     if (file) {
       fileHint.textContent = `✓ ${file.name}`;
       fileHint.style.color = 'var(--color-success)';
@@ -433,6 +489,7 @@ function generateTemplatesModalContent(templates, editingTemplate, defaultOwner)
   return `
     <div style="margin-bottom: var(--spacing-lg);">
       <h4 style="margin-bottom: var(--spacing-md);">Existing Templates</h4>
+      ${templates.length > 4 ? '<input type="search" class="form-input management-search" id="template-search" aria-label="Search templates" placeholder="Search templates or owners">' : ''}
       ${templates.length === 0 ? '<p class="text-muted">No templates created yet</p>' : `
         ${owners.map(([owner, cards], index) => `
           <section class="template-owner" style="--template-owner-hue: ${(index * 137) % 360}">
@@ -550,10 +607,27 @@ function closeTemplateMenu() {
   document.querySelectorAll('.template-item-selectable.menu-open').forEach(el => el.classList.remove('menu-open'));
 }
 
+function setupManagementSearch(id) {
+  const input = document.getElementById(id);
+  if (!input) return;
+  const list = input.parentElement;
+  input.addEventListener('input', () => {
+    const query = input.value.trim().toLocaleLowerCase();
+    list.querySelectorAll('.template-item-selectable').forEach(item => {
+      const owner = item.closest('.template-owner')?.querySelector('h5').textContent || '';
+      item.hidden = !`${owner} ${item.textContent}`.toLocaleLowerCase().includes(query);
+    });
+    list.querySelectorAll('.template-owner').forEach(section => {
+      section.hidden = !section.querySelector('.template-item-selectable:not([hidden])');
+    });
+  });
+}
+
 /**
  * Attach click listeners to template items for the popup menu
  */
 function setupTemplateItemListeners(dbId, modal, getEditingTemplate, setEditingTemplate, defaultOwner) {
+  setupManagementSearch('template-search');
   document.getElementById('amount-layout').addEventListener('change', event => {
     const separate = event.target.value === 'separate';
     const singleFields = document.getElementById('single-amount-fields');
@@ -563,6 +637,13 @@ function setupTemplateItemListeners(dbId, modal, getEditingTemplate, setEditingT
   });
 
   document.querySelectorAll('.template-item-selectable').forEach(el => {
+    el.tabIndex = 0;
+    el.addEventListener('keydown', event => {
+      if (event.target === el && (event.key === 'Enter' || event.key === ' ')) {
+        event.preventDefault();
+        el.click();
+      }
+    });
     el.addEventListener('click', (e) => {
       e.stopPropagation();
 
@@ -593,6 +674,7 @@ function setupTemplateItemListeners(dbId, modal, getEditingTemplate, setEditingT
       `;
       el.appendChild(menu);
       activeTemplateMenu = menu;
+      if (e.detail === 0) menu.querySelector('button').focus();
 
       menu.querySelector('[data-action="edit"]').addEventListener('click', async (ev) => {
         ev.stopPropagation();
@@ -719,6 +801,7 @@ function generateMerchantMappingsModalContent(mappings, editingMapping, conflict
         <h4 style="margin: 0;">Existing Mappings</h4>
         <button type="button" class="btn btn-secondary btn-small" id="scan-mappings-btn">Scan Existing Transactions</button>
       </div>
+      ${mappings.length > 4 ? '<input type="search" class="form-input management-search" id="mapping-search" aria-label="Search merchant mappings" placeholder="Search merchant mappings">' : ''}
       ${mappings.length === 0 ? '<p class="text-muted">No merchant mappings saved yet</p>' : `
         <div style="display: flex; flex-direction: column; gap: var(--spacing-sm);">
           ${mappings.map(mp => `
@@ -796,7 +879,15 @@ function closeMappingMenu() {
  * menu, the scan button, and conflict-resolution rows.
  */
 function setupMerchantMappingItemListeners(dbId, modal, getEditingMapping, setEditingMapping, getConflicts, setConflicts) {
+  setupManagementSearch('mapping-search');
   document.querySelectorAll('.template-item-selectable').forEach(el => {
+    el.tabIndex = 0;
+    el.addEventListener('keydown', event => {
+      if (event.target === el && (event.key === 'Enter' || event.key === ' ')) {
+        event.preventDefault();
+        el.click();
+      }
+    });
     el.addEventListener('click', (e) => {
       e.stopPropagation();
 
@@ -820,6 +911,7 @@ function setupMerchantMappingItemListeners(dbId, modal, getEditingMapping, setEd
       `;
       el.appendChild(menu);
       activeMappingMenu = menu;
+      if (e.detail === 0) menu.querySelector('button').focus();
 
       menu.querySelector('[data-action="edit"]').addEventListener('click', async (ev) => {
         ev.stopPropagation();
@@ -991,9 +1083,7 @@ function generateCategoriesModalContent(categories, editingCategory = null) {
                  data-name="${c.name.replace(/"/g, '&quot;')}"
                  data-color="${c.color}"
                  data-emoji="${(c.emoji || '').replace(/"/g, '&quot;')}">
-              <span class="category-badge" style="background-color: ${c.color}; cursor: pointer;">
-                ${c.emoji || ''} ${c.name}
-              </span>
+              ${categoryAppearance(c)}
             </div>
           `).join('')}
         </div>
@@ -1084,6 +1174,13 @@ function closeCategoryMenu() {
  */
 function setupCategoryItemListeners(dbId, modal, getEditingCategory, setEditingCategory) {
   document.querySelectorAll('.category-item-selectable').forEach(el => {
+    el.tabIndex = 0;
+    el.addEventListener('keydown', event => {
+      if (event.target === el && (event.key === 'Enter' || event.key === ' ')) {
+        event.preventDefault();
+        el.click();
+      }
+    });
     el.addEventListener('click', (e) => {
       e.stopPropagation();
 
@@ -1108,6 +1205,7 @@ function setupCategoryItemListeners(dbId, modal, getEditingCategory, setEditingC
       `;
       el.appendChild(menu);
       activeCategoryMenu = menu;
+      if (e.detail === 0) menu.querySelector('button').focus();
 
       menu.querySelector('[data-action="edit"]').addEventListener('click', async (ev) => {
         ev.stopPropagation();

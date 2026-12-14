@@ -9,6 +9,8 @@ import { DateFormatter } from '../utils/date-formatter.js';
 import { escapeHTML, formatCurrency, resolveMerchantMapping } from '../utils/helpers.js';
 import { isValidHexColor, isValidMerchantName, isValidAmount, isValidPersonName } from '../utils/validators.js';
 
+import { updateReviewCount } from '../components/sidebar.js';
+
 // Check for active database
 if (!AppState.requireActiveDatabase()) {
   // Will redirect to landing page
@@ -22,6 +24,7 @@ let currentIndex = 0;
 let categories = [];
 let templates = [];
 let merchantMappings = [];
+let savingReview = false;
 let ownerName = '';
 let defaultSplitPerson = '';
 
@@ -134,6 +137,7 @@ async function loadUnreviewedTransactions() {
  */
 function renderReviewContent() {
   const contentEl = document.getElementById('review-content');
+  updateReviewCount(unreviewedTransactions.filter(t => !t.reviewed).length);
 
   if (unreviewedTransactions.length === 0) {
     contentEl.innerHTML = renderCompleteMessage();
@@ -150,10 +154,10 @@ function renderReviewContent() {
 function renderCompleteMessage() {
   return `
     <div class="review-complete">
-      <div class="review-complete-icon">✅</div>
-      <h2 class="review-complete-title">All Caught Up!</h2>
+      <div class="review-complete-icon"><svg width="30" height="30" aria-hidden="true"><use href="#icon-check"/></svg></div>
+      <h2 class="review-complete-title">Inbox zero!</h2>
       <p class="review-complete-text">
-        You've reviewed all your transactions. Great job!
+        Every transaction has a home.
       </p>
       <a href="dashboard.html" class="btn btn-primary btn-large">Back to Dashboard</a>
     </div>
@@ -203,16 +207,21 @@ function renderReviewForm() {
   const mappedMerchant = findMappedMerchant(transaction.merchant);
   const merchantValue = mappedMerchant || transaction.merchant;
   const categoryId = getReviewCategory(transaction, merchantValue);
+  const remaining = unreviewedTransactions.filter(t => !t.reviewed).length;
   const categoryChoices = [{ id: '', name: 'Uncategorized' }, ...categories];
 
   return `
     <div class="review-card">
       <div class="review-header">
-        <div class="progress-indicator">
-          Transaction ${currentIndex + 1} of ${unreviewedTransactions.length}
+        <div class="review-progress-label">
+          <span>Transaction ${currentIndex + 1} of ${unreviewedTransactions.length}</span>
+          <span>${remaining} remaining</span>
         </div>
-        <div class="transaction-amount-display ${amountClass}">
-          ${formatCurrency(transaction.amount)}
+        <progress class="review-progress" aria-label="Transactions reviewed" value="${unreviewedTransactions.length - remaining}" max="${unreviewedTransactions.length}"></progress>
+        <div class="review-merchant-summary">
+          <span class="category-icon" style="--category-color:#9293A3"><svg width="18" height="18" aria-hidden="true"><use href="#icon-receipt"/></svg></span>
+          <h2>${escapeHTML(merchantValue)}</h2>
+          <strong class="transaction-amount-display ${amountClass}">${formatCurrency(transaction.amount)}</strong>
         </div>
       </div>
 
@@ -228,7 +237,7 @@ function renderReviewForm() {
         </div>
 
         <div class="form-group">
-          <div class="original-merchant">Original: ${transaction.originalMerchant}</div>
+          <div class="original-merchant">Original: ${escapeHTML(transaction.originalMerchant)}</div>
           ${mappedMerchant ? '<div class="mapping-hint">Auto-filled from a saved merchant mapping</div>' : ''}
           <label for="merchant" class="form-label required">Merchant Name</label>
           <input
@@ -236,7 +245,7 @@ function renderReviewForm() {
             id="merchant"
             name="merchant"
             class="form-input"
-            value="${merchantValue}"
+            value="${escapeHTML(merchantValue).replaceAll('"', '&quot;')}"
             required
           >
         </div>
@@ -279,7 +288,7 @@ function renderReviewForm() {
         </div>
         <div class="review-actions-right">
           <button class="btn btn-secondary" id="skip-btn">Skip</button>
-          <button class="btn btn-primary" id="save-next-btn">Save & Next</button>
+          <button class="btn btn-primary" id="save-next-btn" aria-keyshortcuts="Control+Enter Meta+Enter">Save &amp; next</button>
         </div>
       </div>
     </div>
@@ -346,6 +355,18 @@ function renderSplitsList(splits, transactionAmount, firstIsAuto = false) {
  */
 function setupFormEventListeners() {
   const transaction = unreviewedTransactions[currentIndex];
+
+  const card = document.querySelector('.review-card');
+  card.addEventListener('keydown', event => {
+    if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+      event.preventDefault();
+      saveTransaction(true);
+    }
+  });
+  document.getElementById('review-form').addEventListener('submit', event => {
+    event.preventDefault();
+    saveTransaction(true);
+  });
 
   // Save & Next
   document.getElementById('save-next-btn').addEventListener('click', () => {
@@ -625,6 +646,7 @@ function updateSplitTotal(transactionAmount) {
  * Save current transaction
  */
 async function saveTransaction(andMoveNext) {
+  if (savingReview) return;
   const transaction = unreviewedTransactions[currentIndex];
   const originalMerchant = transaction.merchant;
   const dbId = AppState.getActiveDatabaseId();
@@ -657,6 +679,9 @@ async function saveTransaction(andMoveNext) {
     reviewed: true
   };
 
+  savingReview = true;
+  const buttons = [...document.querySelectorAll('.review-actions button:not(:disabled)')];
+  buttons.forEach(button => { button.disabled = true; });
   try {
     await TransactionAPI.update(dbId, updated);
     // Update local copy so Previous navigation works correctly
@@ -669,11 +694,15 @@ async function saveTransaction(andMoveNext) {
     Notification.success(successMessage);
 
     if (andMoveNext) {
-      goToNext();
+      await goToNext();
+      document.getElementById('merchant')?.focus();
     }
   } catch (error) {
     console.error('Error saving transaction:', error);
     Notification.error('Failed to save transaction');
+  } finally {
+    savingReview = false;
+    buttons.forEach(button => { button.disabled = false; });
   }
 }
 

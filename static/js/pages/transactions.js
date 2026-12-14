@@ -8,8 +8,11 @@ import { Table } from '../components/table.js';
 import { Modal } from '../components/modal.js';
 import { Notification } from '../components/notification.js';
 import { DateFormatter } from '../utils/date-formatter.js';
-import { formatCurrency, debounce } from '../utils/helpers.js';
+import { formatCurrency, debounce, escapeHTML } from '../utils/helpers.js';
 import { isValidMerchantName, isValidAmount, isValidPersonName } from '../utils/validators.js';
+
+import { categoryAppearance, categoryColor } from '../components/category.js';
+import { monthLabel, recentMonths } from '../utils/month.js';
 
 // Check for active database
 if (!AppState.requireActiveDatabase()) {
@@ -19,7 +22,9 @@ if (!AppState.requireActiveDatabase()) {
 }
 
 let table;
+let viewMode = localStorage.getItem('financeTracker:transactionView') === 'table' ? 'table' : 'list';
 let allTransactions = [];
+let transactionCategories = [];
 let filteredTransactions = [];
 let currentPage = 1;
 let maxAmount = 0;
@@ -53,9 +58,16 @@ async function init() {
 
   await loadTransactions();
   await renderFilters();
-  renderTable();
-  renderPagination();
   setupEventListeners();
+  updateViewButton();
+  const params = new URLSearchParams(location.search);
+  document.getElementById('search-input').value = params.get('search') || '';
+  filterTransactions();
+  if (params.has('add')) showAddTransactionModal();
+  else if (params.has('transaction')) {
+    const transaction = allTransactions.find(t => t.id === params.get('transaction'));
+    if (transaction) showTransactionModal(transaction);
+  }
 }
 
 /**
@@ -87,6 +99,53 @@ function setupEventListeners() {
     filterTransactions();
   }, 300));
 
+  const filters = document.getElementById('filters');
+  const toggle = document.getElementById('toggle-filters');
+  toggle.addEventListener('click', () => {
+    filters.hidden = !filters.hidden;
+    toggle.setAttribute('aria-expanded', String(!filters.hidden));
+  });
+  document.getElementById('toggle-view').addEventListener('click', () => {
+    viewMode = viewMode === 'table' ? 'list' : 'table';
+    localStorage.setItem('financeTracker:transactionView', viewMode);
+    updateViewButton();
+    renderTable();
+  });
+  const period = document.getElementById('transactions-period');
+  const months = [...new Set([...recentMonths(), ...allTransactions.map(t => t.date.slice(0, 7))])].sort().reverse();
+  period.innerHTML = '<option value="">All dates</option><option value="custom">Custom dates</option>' +
+    months.map(month => `<option value="${escapeHTML(month)}">${monthLabel(month)}</option>`).join('');
+  period.addEventListener('change', () => {
+    if (period.value === 'custom') {
+      if (filters.hidden) toggle.click();
+      document.getElementById('date-start').focus();
+      return;
+    }
+    const start = document.getElementById('date-start');
+    const end = document.getElementById('date-end');
+    start.value = period.value ? `${period.value}-01` : '';
+    end.value = period.value ? `${period.value}-${new Date(Number(period.value.slice(0, 4)), Number(period.value.slice(5)), 0).getDate()}` : '';
+    filterTransactions();
+  });
+
+  document.getElementById('transactions-table').addEventListener('change', event => {
+    const checkbox = event.target;
+    const rows = [...document.querySelectorAll('.row-checkbox')];
+    const selectAll = document.querySelector('.select-all-checkbox');
+    if (checkbox === selectAll) {
+      rows.forEach(row => {
+        row.checked = checkbox.checked;
+        if (checkbox.checked) selectedIds.add(row.dataset.id);
+        else selectedIds.delete(row.dataset.id);
+      });
+    } else if (rows.includes(checkbox)) {
+      if (checkbox.checked) selectedIds.add(checkbox.dataset.id);
+      else selectedIds.delete(checkbox.dataset.id);
+      selectAll.checked = rows.every(row => row.checked);
+    } else return;
+    updateBulkActionBar();
+  });
+
   document.getElementById('export-csv-btn').addEventListener('click', showExportModal);
   document.getElementById('add-transaction-btn').addEventListener('click', showAddTransactionModal);
   document.getElementById('bulk-category-btn').addEventListener('click', showBulkCategoryModal);
@@ -98,11 +157,8 @@ function setupEventListeners() {
  * Render filters
  */
 async function renderFilters() {
-  const dbId = AppState.getActiveDatabaseId();
-  let categories = [];
-
   try {
-    categories = await CategoryAPI.getAll(dbId);
+    transactionCategories = await CategoryAPI.getAll(AppState.getActiveDatabaseId());
   } catch (error) {
     console.error('Failed to load categories:', error);
   }
@@ -119,24 +175,24 @@ async function renderFilters() {
         <select id="category-filter" class="form-select">
           <option value="">All Categories</option>
           <option value="uncategorized">Uncategorized</option>
-          ${categories.map(c => `<option value="${c.id}">${c.name}</option>`).join('')}
+          ${transactionCategories.map(c => `<option value="${c.id}">${escapeHTML(c.name)}</option>`).join('')}
         </select>
       </div>
       <div class="table-filter">
         <label for="person-filter" class="form-label">Person</label>
         <select id="person-filter" class="form-select">
           <option value="">All People</option>
-          ${personNames.map(n => `<option value="${n}">${n}</option>`).join('')}
+          ${personNames.map(n => `<option value="${escapeHTML(n).replaceAll('"', '&quot;')}">${escapeHTML(n)}</option>`).join('')}
         </select>
       </div>
     </div>
     <div class="table-filters-row">
       <div class="table-filter">
-        <label class="form-label">Start Date</label>
+        <label for="date-start" class="form-label">Start Date</label>
         <input type="date" id="date-start" class="form-input">
       </div>
       <div class="table-filter">
-        <label class="form-label">End Date</label>
+        <label for="date-end" class="form-label">End Date</label>
         <input type="date" id="date-end" class="form-input">
       </div>
     </div>
@@ -154,8 +210,8 @@ async function renderFilters() {
           <div class="range-track">
             <div class="range-fill" id="range-fill"></div>
           </div>
-          <input type="range" id="amount-min" class="range-input range-min" min="0" max="${maxAmount}" value="0" step="1">
-          <input type="range" id="amount-max" class="range-input range-max" min="0" max="${maxAmount}" value="${maxAmount}" step="1">
+          <input type="range" id="amount-min" aria-label="Minimum amount" class="range-input range-min" min="0" max="${maxAmount}" value="0" step="1">
+          <input type="range" id="amount-max" aria-label="Maximum amount" class="range-input range-max" min="0" max="${maxAmount}" value="${maxAmount}" step="1">
         </div>
         <div class="range-labels">
           <span>${formatCurrency(0)}</span>
@@ -177,8 +233,13 @@ async function renderFilters() {
   });
 
   // Date filter listeners
-  document.getElementById('date-start').addEventListener('change', filterTransactions);
-  document.getElementById('date-end').addEventListener('change', filterTransactions);
+  for (const id of ['date-start', 'date-end']) {
+    document.getElementById(id).addEventListener('change', () => {
+      const period = document.getElementById('transactions-period');
+      period.value = document.getElementById('date-start').value || document.getElementById('date-end').value ? 'custom' : '';
+      filterTransactions();
+    });
+  }
 
   // Amount range slider listeners
   const amountMin = document.getElementById('amount-min');
@@ -187,8 +248,8 @@ async function renderFilters() {
   function updateRangeFill() {
     const minVal = parseFloat(amountMin.value);
     const maxVal = parseFloat(amountMax.value);
-    const pctMin = (minVal / maxAmount) * 100;
-    const pctMax = (maxVal / maxAmount) * 100;
+    const pctMin = (minVal / (maxAmount || 1)) * 100;
+    const pctMax = (maxVal / (maxAmount || 1)) * 100;
     document.getElementById('range-fill').style.left = pctMin + '%';
     document.getElementById('range-fill').style.width = (pctMax - pctMin) + '%';
     document.getElementById('amount-range-label').textContent =
@@ -276,38 +337,127 @@ function filterTransactions() {
     return [{ ...t, _displayAmount: displayAmount }];
   });
 
+  document.getElementById('transaction-count').textContent = `${filteredTransactions.length.toLocaleString()} transaction${filteredTransactions.length === 1 ? '' : 's'}`;
+  renderFilterChips();
   currentPage = 1;
   renderTable();
   renderPagination();
 }
 
-/**
- * Render the transactions table
- */
-async function renderTable() {
-  const dbId = AppState.getActiveDatabaseId();
-  let categories = [];
+function updateViewButton() {
+  const button = document.getElementById('toggle-view');
+  button.textContent = viewMode === 'list' ? 'Table view' : 'List view';
+}
 
-  try {
-    categories = await CategoryAPI.getAll(dbId);
-  } catch (error) {
-    console.error('Failed to load categories:', error);
+function renderFilterChips() {
+  const container = document.getElementById('active-filters');
+  const field = id => document.getElementById(id);
+  const reset = (id, value = '', event = 'change') => {
+    const input = field(id);
+    input.value = value;
+    input.dispatchEvent(new Event(event));
+  };
+  const chips = [];
+  const search = field('search-input');
+  if (search.value) chips.push([search.value, () => { search.value = ''; filterTransactions(); }]);
+  for (const id of ['category-filter', 'person-filter']) {
+    if (field(id).value) {
+      const category = id === 'category-filter' ? transactionCategories.find(c => c.id === field(id).value) : null;
+      chips.push([field(id).selectedOptions[0].textContent, () => reset(id), category]);
+    }
   }
+  for (const [id, prefix] of [['date-start', 'From'], ['date-end', 'Through']]) {
+    if (field(id).value) chips.push([`${prefix} ${field(id).value}`, () => reset(id)]);
+  }
+  if (Number(field('amount-min').value) > 0 || Number(field('amount-max').value) < maxAmount) {
+    chips.push([field('amount-range-label').textContent, () => {
+      field('amount-min').value = 0;
+      reset('amount-max', maxAmount, 'input');
+    }]);
+  }
+  if (signFilter !== 'all') chips.push([signFilter === 'positive' ? 'Positive amounts' : 'Negative amounts', () => {
+    document.querySelector('[data-sign="all"]').click();
+  }]);
+  container.replaceChildren();
+  for (const [label, remove, category] of chips) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'filter-chip';
+    if (category) {
+      button.classList.add('category-chip');
+      button.style.setProperty('--category-color', categoryColor(category));
+    }
+    button.textContent = `${label} ×`;
+    button.setAttribute('aria-label', `Remove filter: ${label}`);
+    button.addEventListener('click', () => {
+      remove();
+      (container.querySelector('button') || field('toggle-filters')).focus();
+    });
+    container.append(button);
+  }
+  if (chips.length > 1) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'filter-chip clear-filters';
+    button.textContent = 'Clear all';
+    button.addEventListener('click', () => {
+      chips.forEach(([, remove]) => remove());
+      field('toggle-filters').focus();
+    });
+    container.append(button);
+  }
+}
+
+function renderTransactionList(container, rows, categories) {
+  if (!rows.length) {
+    container.innerHTML = '<p class="transaction-empty">No transactions match. Try changing your search or filters.</p>';
+    return;
+  }
+  let previousDate = '';
+  container.innerHTML = rows.map((row, index) => {
+    const group = row.date === previousDate ? '' : `<h2 class="transaction-date">${DateFormatter.toDisplay(row.date)}</h2>`;
+    previousDate = row.date;
+    const category = categories.find(c => c.id === row.categoryId);
+    const amount = row._displayAmount ?? row.amount;
+    const split = parseSplits(row.splits).length > 1;
+    return `${group}<button type="button" class="transaction-list-row" data-row="${index}">
+      ${categoryAppearance(category, true)}
+      <span class="transaction-merchant"><strong>${escapeHTML(row.merchant)}</strong><small>${escapeHTML(row.source || 'No payment source')}${split ? ' · Split' : ''}</small></span>
+      <span class="transaction-list-category">${categoryAppearance(category)}</span>
+      <strong class="transaction-list-amount ${amount > 0 ? 'amount-incoming' : ''}">${formatCurrency(amount)}</strong>
+    </button>`;
+  }).join('');
+  container.querySelectorAll('[data-row]').forEach(button =>
+    button.addEventListener('click', () => showTransactionModal(rows[Number(button.dataset.row)]))
+  );
+}
+
+/**
+ * Render the current transaction view
+ */
+function renderTable() {
+  const categories = transactionCategories;
+  const container = document.getElementById('transactions-table');
+  container.setAttribute('aria-busy', 'false');
 
   // Paginate data
   const startIndex = (currentPage - 1) * rowsPerPage;
   const endIndex = startIndex + rowsPerPage;
   const paginatedData = filteredTransactions.slice(startIndex, endIndex);
 
+  if (viewMode === 'list') {
+    renderTransactionList(container, paginatedData, categories);
+    return;
+  }
   const pageIds = paginatedData.map(r => r.id);
   const allPageSelected = pageIds.length > 0 && pageIds.every(id => selectedIds.has(id));
 
   const columns = [
     {
       key: 'id',
-      headerHTML: `<input type="checkbox" class="select-all-checkbox" ${allPageSelected ? 'checked' : ''} title="Select all on this page">`,
+      headerHTML: `<input type="checkbox" class="select-all-checkbox" ${allPageSelected ? 'checked' : ''} aria-label="Select all on this page">`,
       sortable: false,
-      render: (id) => `<input type="checkbox" class="row-checkbox" data-id="${id}" ${selectedIds.has(id) ? 'checked' : ''}>`,
+      render: (id) => `<input type="checkbox" class="row-checkbox" aria-label="Select transaction" data-id="${id}" ${selectedIds.has(id) ? 'checked' : ''}>`,
     },
     {
       key: 'date',
@@ -319,7 +469,7 @@ async function renderTable() {
       key: 'merchant',
       label: 'Merchant',
       sortable: true,
-      render: (merchant) => `<span class="table-cell-merchant">${merchant}</span>`
+      render: (merchant) => `<span class="table-cell-merchant">${escapeHTML(merchant)}</span>`
     },
     {
       key: 'amount',
@@ -338,18 +488,13 @@ async function renderTable() {
       key: 'categoryId',
       label: 'Category',
       render: (categoryId) => {
-        if (!categoryId) {
-          return '<span class="badge status-badge" style="font-weight:var(--font-weight-bold)">Uncategorized</span>';
-        }
-        const category = categories.find(c => c.id === categoryId);
-        if (!category) return '<span class="badge status-badge">Unknown</span>';
-        return `<span class="category-badge" style="background-color: ${category.color};">${category.emoji || ''} ${category.name}</span>`;
+        return categoryAppearance(categories.find(c => c.id === categoryId));
       }
     },
     {
       key: 'source',
       label: 'Source',
-      render: (source) => `<span class="table-cell-source">${source || '—'}</span>`
+      render: (source) => `<span class="table-cell-source">${escapeHTML(source || '—')}</span>`
     },
     {
       key: 'splits',
@@ -375,47 +520,16 @@ async function renderTable() {
     }
   ];
 
+  const previousTable = table;
   table = new Table('transactions-table', columns, paginatedData);
+  if (previousTable) {
+    table.sortColumn = previousTable.sortColumn;
+    table.sortDirection = previousTable.sortDirection;
+  }
   table.setRowClickHandler((row) => {
     showTransactionModal(row);
   });
   table.render();
-  setupCheckboxListeners(paginatedData);
-}
-
-/**
- * Wire up checkbox listeners after each table render
- */
-function setupCheckboxListeners(paginatedData) {
-  // Row checkboxes
-  document.querySelectorAll('.row-checkbox').forEach(cb => {
-    cb.addEventListener('change', (e) => {
-      const id = e.target.dataset.id;
-      if (e.target.checked) selectedIds.add(id);
-      else selectedIds.delete(id);
-      updateBulkActionBar();
-      // Update select-all state
-      const allChecked = paginatedData.every(r => selectedIds.has(r.id));
-      const selectAll = document.querySelector('.select-all-checkbox');
-      if (selectAll) selectAll.checked = allChecked;
-    });
-    // Prevent row click modal when clicking checkbox
-    cb.addEventListener('click', (e) => e.stopPropagation());
-  });
-
-  // Select-all checkbox
-  const selectAll = document.querySelector('.select-all-checkbox');
-  if (selectAll) {
-    selectAll.addEventListener('change', (e) => {
-      paginatedData.forEach(r => {
-        if (e.target.checked) selectedIds.add(r.id);
-        else selectedIds.delete(r.id);
-      });
-      updateBulkActionBar();
-      renderTable();
-    });
-    selectAll.addEventListener('click', (e) => e.stopPropagation());
-  }
 }
 
 /**
@@ -513,33 +627,30 @@ async function showTransactionModal(transaction) {
   }
 
   const contentHTML = `
-    <form id="transaction-form">
+    <form id="transaction-form" data-amount="${transaction.amount}">
+      <header class="transaction-detail-heading">
+        ${categoryAppearance(categories.find(c => c.id === transaction.categoryId), true)}
+        <div>
+          <h3>${escapeHTML(transaction.merchant)}</h3>
+          <p>${DateFormatter.toDisplay(transaction.date)} · ${escapeHTML(transaction.source || 'No payment source')}</p>
+        </div>
+        <strong class="${transaction.amount > 0 ? 'amount-incoming' : ''}">${formatCurrency(transaction.amount)}</strong>
+      </header>
       <div class="form-group">
-        <label class="form-label">Date</label>
-        <input type="text" class="form-input" value="${DateFormatter.toDisplay(transaction.date)}" disabled>
-      </div>
-      <div class="form-group">
-        <label class="form-label">Original Merchant</label>
-        <input type="text" class="form-input" value="${transaction.originalMerchant}" disabled style="font-size: var(--font-size-sm); color: var(--gray-500);">
-      </div>
-      <div class="form-group">
-        <label for="merchant" class="form-label required">Merchant Name</label>
-        <input type="text" id="merchant" name="merchant" class="form-input" value="${transaction.merchant}" required>
-      </div>
-      <div class="form-group">
-        <label class="form-label">Amount</label>
-        <input type="text" class="form-input" value="${formatCurrency(transaction.amount)}" disabled>
+        <label for="merchant" class="form-label required">Merchant name</label>
+        <input type="text" id="merchant" name="merchant" class="form-input" value="${escapeHTML(transaction.merchant).replaceAll('"', '&quot;')}" required>
+        <p class="form-help">Original merchant: ${escapeHTML(transaction.originalMerchant || transaction.merchant)}</p>
       </div>
       <div class="form-group">
         <label for="category" class="form-label">Category</label>
         <select id="category" name="categoryId" class="form-select">
           <option value="">Uncategorized</option>
-          ${categories.map(c => `<option value="${c.id}" ${c.id === transaction.categoryId ? 'selected' : ''}>${c.emoji || ''} ${c.name}</option>`).join('')}
+          ${categories.map(c => `<option value="${c.id}" ${c.id === transaction.categoryId ? 'selected' : ''}>${escapeHTML([c.emoji, c.name].filter(Boolean).join(' '))}</option>`).join('')}
         </select>
       </div>
       <div class="form-group">
         <label for="notes" class="form-label">Notes</label>
-        <textarea id="notes" name="notes" class="form-textarea">${transaction.notes || ''}</textarea>
+        <textarea id="notes" name="notes" class="form-textarea">${escapeHTML(transaction.notes || '')}</textarea>
       </div>
       <div class="splits-section">
         <div class="splits-header">
@@ -556,6 +667,7 @@ async function showTransactionModal(transaction) {
 
   const modal = Modal.create('transaction-modal', 'Transaction Details', contentHTML);
   modal.setSubmitText('Save Changes');
+  let splitsEdited = false;
 
   modal.setSubmitHandler(async () => {
     const merchant = document.getElementById('merchant').value;
@@ -568,12 +680,15 @@ async function showTransactionModal(transaction) {
       return false;
     }
 
-    // Get splits
-    const splits = getSplitsFromForm(transaction.amount);
-    if (splits === false) {
+    const editedSplits = splitsEdited ? getSplitsFromForm(transaction.amount) : null;
+    if (editedSplits === false) {
       Notification.error('Invalid split amounts');
       return false;
     }
+    const signedSplits = editedSplits?.map(split => ({
+      ...split,
+      amount: transaction.amount < 0 ? -Math.abs(split.amount) : Math.abs(split.amount),
+    }));
 
     // Update transaction
     const updated = {
@@ -581,7 +696,7 @@ async function showTransactionModal(transaction) {
       merchant,
       categoryId,
       notes,
-      splits: JSON.stringify(splits), // Backend expects JSON string
+      splits: signedSplits ? JSON.stringify(signedSplits) : transaction.splits,
       reviewed: true
     };
 
@@ -600,6 +715,12 @@ async function showTransactionModal(transaction) {
   });
 
   modal.show();
+  const splitControls = modal.element.querySelector('.splits-section');
+  splitControls.addEventListener('input', () => { splitsEdited = true; });
+  splitControls.addEventListener('change', () => { splitsEdited = true; });
+  splitControls.addEventListener('click', event => {
+    if (event.target.closest('button')) splitsEdited = true;
+  });
 
   // Setup splits functionality
   setTimeout(() => {
@@ -777,9 +898,7 @@ window.addSplit = function() {
 function getModalAmount() {
   const editableAmount = document.getElementById('new-amount');
   if (editableAmount) return parseFloat(editableAmount.value) || 0;
-  const modal = document.querySelector('.modal');
-  const disabledInput = modal?.querySelector('input[disabled][value*="$"]');
-  return disabledInput ? parseFloat(disabledInput.value.replace(/[$,]/g, '')) : 0;
+  return Number(document.getElementById('transaction-form')?.dataset.amount) || 0;
 }
 
 /**
@@ -889,7 +1008,7 @@ async function showAddTransactionModal() {
         <label for="new-category" class="form-label">Category</label>
         <select id="new-category" name="categoryId" class="form-select">
           <option value="">Uncategorized</option>
-          ${categories.map(c => `<option value="${c.id}">${c.emoji || ''} ${c.name}</option>`).join('')}
+          ${categories.map(c => `<option value="${c.id}">${c.emoji || ''} ${escapeHTML(c.name)}</option>`).join('')}
         </select>
       </div>
       <div class="form-group">
@@ -1035,7 +1154,7 @@ async function showBulkCategoryModal() {
       <label for="bulk-category-select" class="form-label">Category</label>
       <select id="bulk-category-select" class="form-select">
         <option value="">Uncategorized</option>
-        ${categories.map(c => `<option value="${c.id}">${c.emoji || ''} ${c.name}</option>`).join('')}
+        ${categories.map(c => `<option value="${c.id}">${c.emoji || ''} ${escapeHTML(c.name)}</option>`).join('')}
       </select>
     </div>
   `;

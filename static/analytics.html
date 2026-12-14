@@ -16,95 +16,28 @@
   <link rel="stylesheet" href="css/pages/analytics.css">
 
   <!-- Chart.js -->
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/chartjs-chart-sankey@0.14.4/dist/chartjs-chart-sankey.min.js"></script>
+  <script src="chart-libraries/chart.umd.min.js"></script>
+  <script src="chart-libraries/chartjs-chart-sankey.min.js"></script>
 </head>
 <body>
   <script src="js/core/icons.js"></script>
   <div class="layout">
-    <!-- Sidebar -->
-    <aside class="sidebar">
-      <div class="sidebar-logo">FT</div>
-      <nav class="sidebar-nav">
-        <div class="sidebar-nav-top">
-          <a href="dashboard.html" class="nav-icon-item" data-tooltip="Dashboard">
-            <svg width="20" height="20" aria-hidden="true"><use href="#icon-dashboard"/></svg>
-          </a>
-          <a href="dashboard.html?modal=import" class="nav-icon-item" data-tooltip="Import CSV">
-            <svg width="20" height="20" aria-hidden="true"><use href="#icon-import"/></svg>
-          </a>
-          <a href="review.html" class="nav-icon-item" data-tooltip="Review Transactions">
-            <svg width="20" height="20" aria-hidden="true"><use href="#icon-review"/></svg>
-          </a>
-          <a href="transactions.html" class="nav-icon-item" data-tooltip="View Transactions">
-            <svg width="20" height="20" aria-hidden="true"><use href="#icon-transactions"/></svg>
-          </a>
-          <a href="analytics.html" class="nav-icon-item active" data-tooltip="Analytics">
-            <svg width="20" height="20" aria-hidden="true"><use href="#icon-analytics"/></svg>
-          </a>
-          <a href="settle.html" class="nav-icon-item" data-tooltip="Settle Debts">
-            <svg width="20" height="20" aria-hidden="true"><use href="#icon-settle"/></svg>
-          </a>
-          <a href="dashboard.html?modal=categories" class="nav-icon-item" data-tooltip="Manage Categories">
-            <svg width="20" height="20" aria-hidden="true"><use href="#icon-categories"/></svg>
-          </a>
-          <a href="dashboard.html?modal=templates" class="nav-icon-item" data-tooltip="Manage Templates">
-            <svg width="20" height="20" aria-hidden="true"><use href="#icon-templates"/></svg>
-          </a>
-        </div>
-        <div class="sidebar-nav-bottom">
-          <a href="index.html" class="nav-icon-item" data-tooltip="Change Database">
-            <svg width="20" height="20" aria-hidden="true"><use href="#icon-change-db"/></svg>
-          </a>
-          <a href="settings.html" class="nav-icon-item" data-tooltip="Settings">
-            <svg width="20" height="20" aria-hidden="true"><use href="#icon-settings"/></svg>
-          </a>
-        </div>
-      </nav>
-    </aside>
+    <aside class="sidebar" id="app-sidebar"></aside>
 
     <!-- Main Content -->
     <main class="main-content">
       <div class="page-header">
-        <h1 class="page-title">Analytics</h1>
-        <p class="page-description">Spending insights from your reviewed transactions.</p>
+        <h1 class="page-title">Spending insights</h1>
+        <p class="page-description">See where your money went, month by month.</p>
       </div>
 
       <!-- Filters -->
       <div class="analytics-filters" id="analytics-filters"></div>
 
-      <!-- Stat Cards -->
-      <div class="analytics-stats" id="analytics-stats">
-        <div class="analytics-stats-row">
-          <div class="stat-card">
-            <div class="stat-label">Total Spent Lifetime</div>
-            <div class="stat-value" id="stat-total-lifetime">—</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-label">Avg Spent / Day Lifetime</div>
-            <div class="stat-value" id="stat-avg-day-lifetime">—</div>
-          </div>
-        </div>
-        <div class="analytics-stats-row">
-          <div class="stat-card">
-            <div class="stat-label" id="stat-label-total-month">Total Spent This Month</div>
-            <div class="stat-value" id="stat-total-month">—</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-label" id="stat-label-avg-day-month">Avg Spent / Day This Month</div>
-            <div class="stat-value" id="stat-avg-day-month">—</div>
-          </div>
-        </div>
-        <div class="analytics-stats-row">
-          <div class="stat-card">
-            <div class="stat-label">Refunds/Credits Lifetime</div>
-            <div class="stat-value" id="stat-refunds-lifetime">—</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-label" id="stat-label-refunds-month">Refunds/Credits This Month</div>
-            <div class="stat-value" id="stat-refunds-month">—</div>
-          </div>
-        </div>
+      <div class="analytics-stats-row">
+        <div class="stat-card"><div class="stat-label" id="stat-label-total-month">Total spending</div><div class="stat-value" id="stat-total-month">—</div></div>
+        <div class="stat-card"><div class="stat-label" id="stat-label-avg-day-month">Average per day</div><div class="stat-value" id="stat-avg-day-month">—</div></div>
+        <div class="stat-card"><div class="stat-label" id="stat-label-refunds-month">Refunds &amp; credits</div><div class="stat-value" id="stat-refunds-month">—</div></div>
       </div>
 
       <!-- Bar Chart: Spending Over Time (click a month to drill down) -->
@@ -112,7 +45,7 @@
         <h2 class="analytics-card-title">Spending Over Time</h2>
         <p class="analytics-card-hint">Click a month to explore it below.</p>
         <div class="chart-container chart-container--bar">
-          <canvas id="chart-spending-over-time"></canvas>
+          <canvas id="chart-spending-over-time" role="img" aria-label="Monthly spending trend. Use the month selector to explore individual periods."></canvas>
         </div>
       </div>
 
@@ -122,7 +55,7 @@
         <div class="analytics-card">
           <h2 class="analytics-card-title">Spending by Category</h2>
           <div class="chart-container chart-container--pie">
-            <canvas id="chart-category-pie"></canvas>
+            <canvas id="chart-category-pie" role="img" aria-label="Spending by category"></canvas><div id="category-total" class="donut-total"></div>
           </div>
           <div class="chart-legend" id="legend-category-pie"></div>
         </div>
@@ -130,7 +63,7 @@
         <div class="analytics-card">
           <h2 class="analytics-card-title">Spending Flow</h2>
           <div class="chart-container chart-container--sankey">
-            <canvas id="chart-sankey"></canvas>
+            <canvas id="chart-sankey" role="img" aria-label="Spending flow from total spending to categories"></canvas>
           </div>
         </div>
       </div>
@@ -139,14 +72,27 @@
       <div class="analytics-card">
         <h2 class="analytics-card-title">Spending by Source</h2>
         <div class="chart-container chart-container--bar">
-          <canvas id="chart-by-source"></canvas>
+          <canvas id="chart-by-source" role="img" aria-label="Spending by payment source"></canvas>
         </div>
         <div class="chart-legend" id="legend-by-source"></div>
       </div>
+      <section class="analytics-card" id="analytics-insight" hidden>
+        <h2 class="analytics-card-title">In this month</h2>
+        <p id="analytics-insight-text"></p>
+      </section>
+      <details class="analytics-card lifetime-stats">
+        <summary>Lifetime statistics</summary>
+        <div class="analytics-stats-row">
+          <div><div class="stat-label">Total spending</div><div class="stat-value" id="stat-total-lifetime">—</div></div>
+          <div><div class="stat-label">Average per day</div><div class="stat-value" id="stat-avg-day-lifetime">—</div></div>
+          <div><div class="stat-label">Refunds &amp; credits</div><div class="stat-value" id="stat-refunds-lifetime">—</div></div>
+        </div>
+      </details>
     </main>
   </div>
 
   <!-- JavaScript -->
+  <script type="module" src="js/components/sidebar.js"></script>
   <script type="module" src="js/pages/analytics.js"></script>
 </body>
 </html>
