@@ -40,7 +40,6 @@ const axisCurrency = new Intl.NumberFormat('en-US', {
 let ACCENT_COLOR = '#4A90E2';
 let DEEMPHASIS_COLOR = '#D1D5DB';
 let CHART_GRID_COLOR = '#E5E7EB';
-let CHART_CARD_BG = '#ffffff';
 
 function applyChartTheme() {
   const style = getComputedStyle(document.documentElement);
@@ -49,12 +48,10 @@ function applyChartTheme() {
   ACCENT_COLOR = read('--color-primary', ACCENT_COLOR);
   DEEMPHASIS_COLOR = read('--gray-300', DEEMPHASIS_COLOR);
   CHART_GRID_COLOR = read('--gray-200', CHART_GRID_COLOR);
-  CHART_CARD_BG = read('--white', CHART_CARD_BG);
 
   if (typeof Chart !== 'undefined') {
     Chart.defaults.color = read('--gray-600', '#6B7280');
     Chart.defaults.font.family = read('--font-family-base', 'system-ui');
-    Chart.defaults.animation = matchMedia('(prefers-reduced-motion: reduce)').matches ? false : { duration: 220 };
   }
 }
 
@@ -356,7 +353,7 @@ function renderMonthStats(transactions) {
 }
 
 /**
- * Everything scoped to the selected month: stat tiles, scope label, pie, sankey, source chart
+ * Everything scoped to the selected month: stat tiles, scope label, category bars, sankey, source chart
  */
 function renderMonthScoped(transactions) {
   renderMonthStats(transactions);
@@ -372,12 +369,12 @@ function renderMonthScoped(transactions) {
 
   if (typeof Chart === 'undefined') {
     showEmptyState('chart-spending-over-time', null, 'Chart library could not load.');
-    showEmptyState('chart-category-pie', 'legend-category-pie', 'Chart library could not load.');
+    showEmptyState('chart-by-category', 'legend-by-category', 'Chart library could not load.');
     showEmptyState('chart-sankey', null, 'Chart library could not load.');
     showEmptyState('chart-by-source', 'legend-by-source', 'Chart library could not load.');
     return;
   }
-  renderCategoryPie(transactions, allCategories);
+  renderCategoryBars(transactions, allCategories);
   renderSankey(transactions, allCategories);
   renderBySource(transactions);
 }
@@ -392,7 +389,7 @@ function formatMonthLabel(month) {
 
 /**
  * Single-axis bar chart: last 12 months, Total Spent. Clicking a bar selects
- * that month, which re-scopes the pie/sankey/source chart/month stats below.
+ * that month, which re-scopes the category/sankey/source chart/month stats below.
  * The selected month's bar is emphasized (accent color); all others are a
  * de-emphasized gray — this avoids both a dual-axis chart and a recolored
  * legend, keeping the "which month is selected" signal purely visual.
@@ -439,6 +436,7 @@ function renderSpendingOverTime(transactions) {
       }]
     },
     options: {
+      animation: false,
       responsive: true,
       maintainAspectRatio: false,
       interaction: { mode: 'index', intersect: false },
@@ -517,18 +515,16 @@ function chartContext(id) {
 }
 
 /**
- * Pie chart: spending by category for the selected month
+ * Horizontal bars: spending by category for the selected month
  */
-function renderCategoryPie(transactions, categories) {
+function renderCategoryBars(transactions, categories) {
   const catMap = buildCatMap(categories);
   const monthTx = monthSpendTransactions(transactions);
-  const center = document.getElementById('category-total');
-  center.hidden = monthTx.length === 0;
 
-  if (chartInstances['pie']) { chartInstances['pie'].destroy(); delete chartInstances['pie']; }
+  if (chartInstances['category']) { chartInstances['category'].destroy(); delete chartInstances['category']; }
 
   if (monthTx.length === 0) {
-    showEmptyState('chart-category-pie', 'legend-category-pie', 'No spending this month');
+    showEmptyState('chart-by-category', 'legend-by-category', 'No spending this month');
     return;
   }
 
@@ -536,41 +532,36 @@ function renderCategoryPie(transactions, categories) {
   const visible = entries.filter(e => !disabledCategories.has(e.label));
 
   const total = entries.reduce((sum, entry) => sum + entry.amount, 0);
-  const visibleTotal = visible.reduce((sum, entry) => sum + entry.amount, 0);
-  const useBars = entries.length >= CATEGORY_CAP + 1;
-  center.hidden = useBars;
-  center.innerHTML = `<span>${visible.length === entries.length ? 'Total spending' : 'Visible spending'}</span><strong>${formatCurrency(visibleTotal)}</strong>`;
-  const ctx = chartContext('chart-category-pie');
-  chartInstances['pie'] = new Chart(ctx, {
-    type: useBars ? 'bar' : 'doughnut',
+  const ctx = chartContext('chart-by-category');
+  chartInstances['category'] = new Chart(ctx, {
+    type: 'bar',
     data: {
       labels: visible.map(e => e.label),
       datasets: [{
         data: visible.map(e => e.amount),
         backgroundColor: visible.map(e => e.color + 'cc'),
-        borderColor: CHART_CARD_BG,
-        borderWidth: useBars ? 0 : 2,
-        borderRadius: useBars ? 5 : 0
+        borderRadius: 5,
+        borderSkipped: false,
+        maxBarThickness: 24
       }]
     },
     options: {
+      animation: false,
       responsive: true,
       maintainAspectRatio: false,
-      ...(useBars ? {
-        indexAxis: 'y',
-        scales: {
-          x: { grid: { color: CHART_GRID_COLOR }, ticks: { callback: value => formatCurrency(value) } },
-          y: { grid: { display: false }, ticks: { callback: function (value) {
-            const label = this.getLabelForValue(value);
-            return label.length > 20 ? `${label.slice(0, 18)}…` : label;
-          } } },
-        },
-      } : { cutout: '72%' }),
+      indexAxis: 'y',
+      scales: {
+        x: { grid: { color: CHART_GRID_COLOR }, ticks: { callback: value => formatCurrency(value) } },
+        y: { grid: { display: false }, ticks: { callback: function (value) {
+          const label = this.getLabelForValue(value);
+          return label.length > 20 ? `${label.slice(0, 18)}…` : label;
+        } } },
+      },
       plugins: {
         legend: { display: false },
         tooltip: {
           callbacks: {
-            label: ctx => `${ctx.label}: ${formatCurrency(useBars ? ctx.parsed.x : ctx.parsed)}`,
+            label: ctx => `${ctx.label}: ${formatCurrency(ctx.parsed.x)}`,
             afterLabel: ctx => otherBreakdownLines(visible, ctx.label)
           }
         }
@@ -579,10 +570,10 @@ function renderCategoryPie(transactions, categories) {
   });
 
   const colorMap = Object.fromEntries(entries.map(e => [e.label, e.color]));
-  renderLegend('legend-category-pie', entries.map(e => e.label), colorMap, disabledCategories, (label, disabled) => {
+  renderLegend('legend-by-category', entries.map(e => e.label), colorMap, disabledCategories, (label, disabled) => {
     if (disabled) disabledCategories.add(label);
     else disabledCategories.delete(label);
-    renderCategoryPie(currentDisplayTransactions, allCategories);
+    renderCategoryBars(currentDisplayTransactions, allCategories);
     renderSankey(currentDisplayTransactions, allCategories);
   }, Object.fromEntries(entries.map(entry => [entry.label,
     `${formatCurrency(entry.amount)} · ${Math.round(total ? entry.amount / total * 100 : 0)}%`
@@ -591,7 +582,7 @@ function renderCategoryPie(transactions, categories) {
 
 /**
  * Sankey diagram: Total Spending -> Category, for the selected month.
- * Uses the same capped category set + stable colors as the pie chart so the
+ * Uses the same capped category set + stable colors as the category chart so the
  * two visuals always agree.
  */
 function renderSankey(transactions, categories) {
@@ -633,6 +624,7 @@ function renderSankey(transactions, categories) {
       }]
     },
     options: {
+      animation: false,
       responsive: true,
       maintainAspectRatio: false,
       plugins: {
@@ -678,6 +670,7 @@ function renderBySource(transactions) {
       }]
     },
     options: {
+      animation: false,
       responsive: true,
       maintainAspectRatio: false,
       indexAxis: 'y',
