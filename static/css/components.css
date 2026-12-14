@@ -547,3 +547,13 @@
 .btn-quiet-danger { color: var(--destructive-text, #b42332); background: transparent; }
 .btn-quiet-danger:hover:not(:disabled) { background: var(--color-error-light); }
 [data-theme="dark"], [data-theme="cyberpunk"] { --destructive-text: #ff929b; }
+
+.date-range-picker { display: grid; align-content: start; gap: 5px; min-width: 0; }
+.date-range-picker > .form-label { margin: 0; }
+.date-range-caption, .date-range-error { font-size: 12px; margin: 0; }
+.date-range-caption { color: var(--gray-600); }
+.date-range-custom { display: flex; flex-wrap: wrap; align-items: end; gap: 6px; }
+.date-range-custom[hidden], .date-range-error:empty { display: none; }
+.date-range-custom .form-label { margin: 0; }
+.date-range-custom .form-input { width: auto; }
+.date-range-error { flex-basis: 100%; }

@@ -219,3 +219,13 @@
   .analytics-card { padding: 12px; }
   .chart-container--bar:not(.is-empty) { height: 176px; }
 }
+
+.stat-comparison { display: block; color: var(--gray-600); font-size: 12px; }
+.stat-comparison:empty { display: none; }
+.analytics-filter-row { align-items: flex-start; flex-wrap: wrap; }
+.analytics-filter-row:has(.date-range-custom:not([hidden])) .date-range-picker { flex-basis: 100%; }
+.analytics-filter-row .date-range-picker { gap: 5px; }
+@media (max-width: 470px) {
+  .stat-card:has(.stat-comparison:not(:empty)) { flex-wrap: wrap; }
+  .stat-comparison { flex-basis: 100%; }
+}

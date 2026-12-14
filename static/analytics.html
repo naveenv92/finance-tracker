@@ -35,7 +35,7 @@
       <div class="analytics-filters" id="analytics-filters"></div>
 
       <div class="analytics-stats-row">
-        <div class="stat-card"><div class="stat-label" id="stat-label-total-month">Total spending</div><div class="stat-value" id="stat-total-month">—</div></div>
+        <div class="stat-card"><div class="stat-label" id="stat-label-total-month">Total spending</div><div class="stat-value" id="stat-total-month">—</div><small id="stat-comparison" class="stat-comparison"></small></div>
         <div class="stat-card"><div class="stat-label" id="stat-label-avg-day-month">Average per day</div><div class="stat-value" id="stat-avg-day-month">—</div></div>
         <div class="stat-card"><div class="stat-label" id="stat-label-refunds-month">Refunds &amp; credits</div><div class="stat-value" id="stat-refunds-month">—</div></div>
       </div>
@@ -43,7 +43,7 @@
       <!-- Bar Chart: Spending Over Time (click a month to drill down) -->
       <div class="analytics-card">
         <h2 class="analytics-card-title">Spending Over Time</h2>
-        <p class="analytics-card-hint">Click a month to explore it below.</p>
+        <p class="analytics-card-hint">Bars show full calendar months. Click one to narrow the breakdowns below.</p>
         <div class="chart-container chart-container--bar">
           <canvas id="chart-spending-over-time" role="img" aria-label="Monthly spending trend. Use the month selector to explore individual periods."></canvas>
         </div>
@@ -77,7 +77,7 @@
         <div class="chart-legend" id="legend-by-source"></div>
       </div>
       <section class="analytics-card" id="analytics-insight" hidden>
-        <h2 class="analytics-card-title">In this month</h2>
+        <h2 class="analytics-card-title">In this range</h2>
         <p id="analytics-insight-text"></p>
       </section>
       <details class="analytics-card lifetime-stats">

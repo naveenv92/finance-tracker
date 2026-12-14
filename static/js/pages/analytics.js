@@ -10,6 +10,9 @@ import { Notification } from '../components/notification.js';
 import { categoryColor } from '../components/category.js';
 import { monthKey, monthLabel, recentMonths } from '../utils/month.js';
 
+import { setupDateRangePicker } from '../components/date-range-picker.js';
+import { monthRange, priorMonthRange, rangeContains, rangeDays, rangeFromQuery, rangeLabel } from '../utils/date-range.js';
+
 // Check for active database
 if (!AppState.requireActiveDatabase()) {
   // Will redirect to landing page
@@ -65,7 +68,8 @@ let chartInstances = {};
 let currentDisplayTransactions = [];
 let disabledCategories = new Set();
 let disabledSources = new Set();
-let selectedMonth = monthKey();
+let selectedRange;
+let syncRangePicker;
 let categoryColorMap = {};
 let sourceColorMap = {};
 let historicalMonths = [];
@@ -88,12 +92,12 @@ async function init() {
     return;
   }
 
-  const requested = new URLSearchParams(location.search).get('month');
-  if (availableMonths().includes(requested)) selectedMonth = requested;
+  const dates = allTransactions.map(t => t.date);
+  selectedRange = rangeFromQuery(new URLSearchParams(location.search), dates);
   categoryColorMap = buildCategoryColorMap(allCategories);
   sourceColorMap = buildSourceColorMap(allTransactions);
 
-  renderFilters();
+  renderFilters(dates);
   applyFilters();
   new MutationObserver(() => {
     applyChartTheme();
@@ -202,19 +206,14 @@ function otherBreakdownLines(entries, label) {
 /**
  * Render the person filter bar
  */
-function renderFilters() {
+function renderFilters(dates) {
   const personNames = [...new Set(
     allTransactions.flatMap(t => parseSplits(t.splits).map(s => s.personName))
   )].sort();
 
   document.getElementById('analytics-filters').innerHTML = `
     <div class="analytics-filter-row">
-      <div class="analytics-filter">
-        <label for="filter-month" class="form-label">Month</label>
-        <select id="filter-month" class="form-select">
-          ${availableMonths().map(month => `<option value="${escapeHTML(month)}" ${month === selectedMonth ? 'selected' : ''}>${monthLabel(month)}${month === monthKey() ? ' (in progress)' : ''}</option>`).join('')}
-        </select>
-      </div>
+      <div class="date-range-picker analytics-filter" id="analytics-period"></div>
       <div class="analytics-filter">
         <label for="filter-person" class="form-label">Person</label>
         <select id="filter-person" class="form-select">
@@ -225,7 +224,7 @@ function renderFilters() {
     </div>
   `;
 
-  document.getElementById('filter-month').addEventListener('change', event => selectMonth(event.target.value));
+  syncRangePicker = setupDateRangePicker(document.getElementById('analytics-period'), dates, selectedRange, selectRange);
   document.getElementById('filter-person').addEventListener('change', applyFilters);
 }
 
@@ -257,28 +256,15 @@ function applyFilters() {
   destroyCharts();
   renderLifetimeStats(currentDisplayTransactions);
   if (typeof Chart !== 'undefined') renderSpendingOverTime(currentDisplayTransactions);
-  renderMonthScoped(currentDisplayTransactions);
+  renderRangeScoped(currentDisplayTransactions);
 }
 
-/**
- * Change the selected month (called from the historical chart's click handler)
- * and re-render only the month-scoped views, plus the historical chart's
- * bar emphasis (lightweight update, no destroy/recreate).
- */
-function selectMonth(month) {
-  if (month === selectedMonth) return;
-  selectedMonth = month;
-  document.getElementById('filter-month').value = month;
+function selectRange(range) {
+  selectedRange = range;
   disabledCategories = new Set();
   disabledSources = new Set();
-  if (typeof Chart !== 'undefined') {
-    if (!chartInstances.bar || !historicalMonths.includes(month)) {
-      renderSpendingOverTime(currentDisplayTransactions);
-    } else {
-      updateHistoricalChartEmphasis();
-    }
-  }
-  renderMonthScoped(currentDisplayTransactions);
+  if (typeof Chart !== 'undefined') renderSpendingOverTime(currentDisplayTransactions);
+  renderRangeScoped(currentDisplayTransactions);
 }
 
 /**
@@ -289,8 +275,8 @@ function destroyCharts() {
   chartInstances = {};
 }
 
-function monthTransactions(transactions) {
-  return transactions.filter(t => t.date.slice(0, 7) === selectedMonth);
+function rangeTransactions(transactions) {
+  return transactions.filter(t => rangeContains(selectedRange, t.date));
 }
 
 /**
@@ -298,8 +284,8 @@ function monthTransactions(transactions) {
  * excluded — tracked separately via the Refunds/Credits stat) and with
  * amount flipped to a positive magnitude for display/aggregation.
  */
-function monthSpendTransactions(transactions) {
-  return monthTransactions(transactions)
+function rangeSpendTransactions(transactions) {
+  return rangeTransactions(transactions)
     .filter(t => t.amount < 0)
     .map(t => ({ ...t, amount: -t.amount }));
 }
@@ -328,44 +314,36 @@ function renderLifetimeStats(transactions) {
 /**
  * Stats scoped to the selected month
  */
-function renderMonthStats(transactions) {
-  const monthTxns = monthTransactions(transactions);
+function renderRangeStats(transactions) {
+  const rows = rangeTransactions(transactions);
+  const totalSpent = -rows.filter(t => t.amount < 0).reduce((sum, t) => sum + t.amount, 0);
+  const totalRefunds = rows.filter(t => t.amount >= 0).reduce((sum, t) => sum + t.amount, 0);
+  document.getElementById('stat-total-month').textContent = formatCurrency(totalSpent);
+  document.getElementById('stat-refunds-month').textContent = formatCurrency(totalRefunds);
+  document.getElementById('stat-avg-day-month').textContent = formatCurrency(totalSpent / rangeDays(selectedRange));
 
-  document.getElementById('stat-label-total-month').textContent = `Total spending`;
-  document.getElementById('stat-label-avg-day-month').textContent = `Average per day`;
-  document.getElementById('stat-label-refunds-month').textContent = `Refunds & credits`;
-
-  const totalSpentMonth = -monthTxns.filter(t => t.amount < 0).reduce((sum, t) => sum + t.amount, 0);
-  const totalRefundsMonth = monthTxns.filter(t => t.amount >= 0).reduce((sum, t) => sum + t.amount, 0);
-  document.getElementById('stat-total-month').textContent = formatCurrency(totalSpentMonth);
-  document.getElementById('stat-refunds-month').textContent = formatCurrency(totalRefundsMonth);
-
-  if (monthTxns.length === 0) {
-    document.getElementById('stat-avg-day-month').textContent = formatCurrency(0);
-    return;
-  }
-
-  const monthDates = monthTxns.map(t => t.date).sort();
-  const monthDays = Math.max(1, Math.round(
-    (new Date(monthDates[monthDates.length - 1]) - new Date(monthDates[0])) / (1000 * 60 * 60 * 24)
-  ) + 1);
-  document.getElementById('stat-avg-day-month').textContent = formatCurrency(totalSpentMonth / monthDays);
+  const prior = priorMonthRange(selectedRange);
+  const priorSpent = prior ? -transactions.filter(t => rangeContains(prior, t.date) && t.amount < 0)
+    .reduce((sum, t) => sum + t.amount, 0) : 0;
+  document.getElementById('stat-comparison').textContent = rows.length && priorSpent > 0
+    ? `${totalSpent >= priorSpent ? '+' : '−'}${Math.abs((totalSpent - priorSpent) / priorSpent * 100).toFixed(1)}% vs. ${prior.label}`
+    : '';
 }
 
 /**
  * Everything scoped to the selected month: stat tiles, scope label, category bars, sankey, source chart
  */
-function renderMonthScoped(transactions) {
-  renderMonthStats(transactions);
+function renderRangeScoped(transactions) {
+  renderRangeStats(transactions);
   document.getElementById('analytics-scope-label').textContent =
-    `${monthLabel(selectedMonth)}${selectedMonth === monthKey() ? ' · Month in progress' : ''}`;
+    rangeLabel(selectedRange);
   const categoryMap = buildCatMap(allCategories);
-  const entries = capAndAggregate(monthSpendTransactions(transactions),
+  const entries = capAndAggregate(rangeSpendTransactions(transactions),
     t => getCategoryLabel(t, categoryMap), categoryColorMap, CATEGORY_CAP);
   const top = entries.find(entry => entry.label !== 'Other');
   document.getElementById('analytics-insight').hidden = !top;
   if (top) document.getElementById('analytics-insight-text').textContent =
-    `${top.label} had the most spending this month at ${formatCurrency(top.amount)}.`;
+    `${top.label} had the most spending in this range at ${formatCurrency(top.amount)}.`;
 
   if (typeof Chart === 'undefined') {
     showEmptyState('chart-spending-over-time', null, 'Chart library could not load.');
@@ -377,10 +355,6 @@ function renderMonthScoped(transactions) {
   renderCategoryBars(transactions, allCategories);
   renderSankey(transactions, allCategories);
   renderBySource(transactions);
-}
-
-function availableMonths() {
-  return [...new Set([...recentMonths(), ...allTransactions.map(t => t.date.slice(0, 7))])].sort().reverse();
 }
 
 function formatMonthLabel(month) {
@@ -400,10 +374,14 @@ function renderSpendingOverTime(transactions) {
     delete chartInstances.bar;
   }
 
-  historicalMonths = recentMonths();
-  if (!historicalMonths.includes(selectedMonth)) {
-    historicalMonths = recentMonths(12, new Date(`${selectedMonth}-01T00:00:00`));
-  }
+  const firstMonth = selectedRange.start.slice(0, 7);
+  const lastMonth = selectedRange.end.slice(0, 7);
+  const currentMonths = recentMonths();
+  const endMonth = currentMonths.includes(lastMonth) ? monthKey() : lastMonth;
+  const [startYear, startMonth] = firstMonth.split('-').map(Number);
+  const [endYear, endMonthNumber] = endMonth.split('-').map(Number);
+  const length = Math.max(12, (endYear - startYear) * 12 + endMonthNumber - startMonth + 1);
+  historicalMonths = recentMonths(length, new Date(`${endMonth}-01T00:00:00`));
 
   const byMonth = {};
   for (const t of transactions) {
@@ -414,7 +392,7 @@ function renderSpendingOverTime(transactions) {
 
   const totals = historicalMonths.map(m => parseFloat((byMonth[m] || 0).toFixed(2)));
   const formattedLabels = historicalMonths.map(formatMonthLabel);
-  const barColors = historicalMonths.map(m => m === selectedMonth ? ACCENT_COLOR + 'cc' : DEEMPHASIS_COLOR);
+  const barColors = historicalMonths.map(m => m >= firstMonth && m <= lastMonth ? ACCENT_COLOR + 'cc' : DEEMPHASIS_COLOR);
 
   const canvas = document.getElementById('chart-spending-over-time');
   if (!totals.some(total => total > 0)) {
@@ -442,7 +420,9 @@ function renderSpendingOverTime(transactions) {
       interaction: { mode: 'index', intersect: false },
       onClick: (evt, elements) => {
         if (!elements.length) return;
-        selectMonth(historicalMonths[elements[0].index]);
+        const range = monthRange(historicalMonths[elements[0].index]);
+        syncRangePicker(range);
+        selectRange(range);
       },
       onHover: (evt, elements) => {
         canvas.style.cursor = elements.length ? 'pointer' : 'default';
@@ -468,26 +448,14 @@ function renderSpendingOverTime(transactions) {
           grid: { display: false },
           ticks: { maxRotation: 0, autoSkip: false, callback: function (value, index, ticks) {
             const last = ticks.length - 1;
-            if (this.chart.width < 480 && index !== last && (index % 2 !== 0 || index === last - 1)) return '';
+            const step = Math.max(1, Math.ceil(ticks.length / (this.chart.width < 480 ? 6 : 12)));
+            if (index !== last && (index % step !== 0 || (step > 1 && index === last - 1))) return '';
             return this.getLabelForValue(value).split(' ')[0];
           } },
         }
       }
     }
   });
-}
-
-/**
- * Re-color the historical chart's bars to reflect the newly selected month,
- * without destroying/recreating the chart (its underlying data is unchanged).
- */
-function updateHistoricalChartEmphasis() {
-  const chart = chartInstances['bar'];
-  if (!chart) return;
-  chart.data.datasets[0].backgroundColor = historicalMonths.map(
-    m => m === selectedMonth ? ACCENT_COLOR + 'cc' : DEEMPHASIS_COLOR
-  );
-  chart.update();
 }
 
 function showEmptyState(canvasId, legendId, message) {
@@ -515,16 +483,16 @@ function chartContext(id) {
 }
 
 /**
- * Horizontal bars: spending by category for the selected month
+ * Horizontal bars: spending by category for the selected range
  */
 function renderCategoryBars(transactions, categories) {
   const catMap = buildCatMap(categories);
-  const monthTx = monthSpendTransactions(transactions);
+  const monthTx = rangeSpendTransactions(transactions);
 
   if (chartInstances['category']) { chartInstances['category'].destroy(); delete chartInstances['category']; }
 
   if (monthTx.length === 0) {
-    showEmptyState('chart-by-category', 'legend-by-category', 'No spending this month');
+    showEmptyState('chart-by-category', 'legend-by-category', 'No spending in this range');
     return;
   }
 
@@ -581,18 +549,18 @@ function renderCategoryBars(transactions, categories) {
 }
 
 /**
- * Sankey diagram: Total Spending -> Category, for the selected month.
+ * Sankey diagram: Total Spending -> Category, for the selected range.
  * Uses the same capped category set + stable colors as the category chart so the
  * two visuals always agree.
  */
 function renderSankey(transactions, categories) {
   const catMap = buildCatMap(categories);
-  const monthTx = monthSpendTransactions(transactions);
+  const monthTx = rangeSpendTransactions(transactions);
 
   if (chartInstances['sankey']) { chartInstances['sankey'].destroy(); delete chartInstances['sankey']; }
 
   if (monthTx.length === 0) {
-    showEmptyState('chart-sankey', null, 'No spending this month');
+    showEmptyState('chart-sankey', null, 'No spending in this range');
     return;
   }
 
@@ -640,15 +608,15 @@ function renderSankey(transactions, categories) {
 }
 
 /**
- * Bar chart: spending by source for the selected month (one bar per source)
+ * Bar chart: spending by source for the selected range (one bar per source)
  */
 function renderBySource(transactions) {
-  const monthTx = monthSpendTransactions(transactions);
+  const monthTx = rangeSpendTransactions(transactions);
 
   if (chartInstances['source']) { chartInstances['source'].destroy(); delete chartInstances['source']; }
 
   if (monthTx.length === 0) {
-    showEmptyState('chart-by-source', 'legend-by-source', 'No spending this month');
+    showEmptyState('chart-by-source', 'legend-by-source', 'No spending in this range');
     return;
   }
 

@@ -12,7 +12,7 @@ import { cleanMerchantName, escapeHTML, formatCurrency } from '../utils/helpers.
 import { updateReviewCount } from '../components/sidebar.js';
 import { categoryAppearance, categoryColor } from '../components/category.js';
 import { computeNetBalances } from '../utils/balances.js';
-import { monthKey, monthLabel, recentMonths } from '../utils/month.js';
+import { monthLabel, recentMonths } from '../utils/month.js';
 import {
   isValidCategoryName,
   isValidHexColor,
@@ -23,6 +23,11 @@ import {
   isValidCSVFile,
   isValidMerchantMappingPattern
 } from '../utils/validators.js';
+
+import { setupDateRangePicker } from '../components/date-range-picker.js';
+import { priorMonthRange, rangeContains, rangeDays, rangeFromQuery, rangeLabel } from '../utils/date-range.js';
+
+let overviewRange;
 
 // Check for active database
 if (!AppState.requireActiveDatabase()) {
@@ -78,12 +83,14 @@ async function renderStats() {
     const reviewed = transactions.filter(t => t.reviewed);
     const categoriesById = new Map(categories.map(category => [category.id, category]));
     const balances = settlements ? computeNetBalances(reviewed, settlements) : null;
-    const months = [...new Set([...recentMonths(), ...reviewed.map(t => t.date.slice(0, 7))])].sort().reverse();
-    const selected = period.value || monthKey();
-    period.innerHTML = months.map(month => `<option value="${escapeHTML(month)}">${monthLabel(month)}</option>`).join('');
-    period.value = months.includes(selected) ? selected : monthKey();
-    period.onchange = () => renderOverview(period.value, reviewed, unreviewed, categoriesById, balances);
-    period.onchange();
+    const dates = reviewed.map(t => t.date);
+    overviewRange ||= rangeFromQuery(new URLSearchParams(location.search), dates);
+    const showRange = range => {
+      overviewRange = range;
+      renderOverview(range, reviewed, unreviewed, categoriesById, balances);
+    };
+    setupDateRangePicker(period, dates, overviewRange, showRange);
+    showRange(overviewRange);
   } catch (error) {
     stats.innerHTML = '<p class="card">Spending overview could not load. <a href="dashboard.html">Try again</a></p>';
     console.error('Failed to load overview:', error);
@@ -92,25 +99,26 @@ async function renderStats() {
   }
 }
 
-function renderOverview(month, transactions, unreviewed, categories, balances) {
-  const monthTransactions = transactions.filter(t => t.date.startsWith(month));
-  const outgoing = monthTransactions.filter(t => t.amount < 0);
+function renderOverview(range, transactions, unreviewed, categories, balances) {
+  const periodTransactions = transactions.filter(t => rangeContains(range, t.date));
+  const outgoing = periodTransactions.filter(t => t.amount < 0);
   const spent = outgoing.reduce((total, t) => total - t.amount, 0);
-  const incoming = monthTransactions.reduce((total, t) => total + Math.max(0, t.amount), 0);
-  const days = monthTransactions.map(t => t.date).sort();
-  const average = days.length ? spent / (Number(days.at(-1).slice(-2)) - Number(days[0].slice(-2)) + 1) : 0;
-  const analytics = `analytics.html?month=${encodeURIComponent(month)}`;
-  const previousMonth = recentMonths(2, new Date(`${month}-01T00:00:00`))[0];
-  const previousTransactions = transactions.filter(t => t.date.startsWith(previousMonth));
-  const previousSpending = previousTransactions.reduce((total, t) => total - Math.min(0, t.amount), 0);
-  const comparison = month < monthKey() && monthTransactions.length && previousSpending > 0
-    ? `${spent >= previousSpending ? '+' : '−'}${Math.abs((spent - previousSpending) / previousSpending * 100).toFixed(1)}% vs. ${monthLabel(previousMonth, { month: 'short' })}`
+  const incoming = periodTransactions.reduce((total, t) => total + Math.max(0, t.amount), 0);
+  const average = spent / rangeDays(range);
+  const analytics = `analytics.html?${new URLSearchParams({ range: range.preset, start: range.start, end: range.end })}`;
+  document.getElementById('overview-analytics-link').href = analytics;
+  const previous = priorMonthRange(range);
+  const previousSpending = previous
+    ? transactions.filter(t => rangeContains(previous, t.date)).reduce((total, t) => total - Math.min(0, t.amount), 0)
+    : 0;
+  const comparison = periodTransactions.length && previousSpending > 0
+    ? `${spent >= previousSpending ? '+' : '−'}${Math.abs((spent - previousSpending) / previousSpending * 100).toFixed(1)}% vs. ${previous.label}`
     : '';
   const stats = document.getElementById('stats-grid');
   stats.innerHTML = `
     <div class="overview-bento">
       <section class="overview-feature">
-        <div class="overview-feature-top"><span>${overviewIcon('analytics')} Total spending</span><span>${monthLabel(month)}</span></div>
+        <div class="overview-feature-top"><span>${overviewIcon('analytics')} Total spending</span><span>${rangeLabel(range)}</span></div>
         <div class="overview-total-line">
           <strong class="overview-total">${formatCurrency(spent)}</strong>
           ${comparison ? `<span class="overview-comparison">${comparison}</span>` : ''}
@@ -131,7 +139,7 @@ function renderOverview(month, transactions, unreviewed, categories, balances) {
     </div>
   `;
 
-  const trendMonths = recentMonths(6, new Date(`${month}-01T00:00:00`));
+  const trendMonths = recentMonths(6, new Date(`${range.end.slice(0, 7)}-01T00:00:00`));
   const trend = trendMonths.map(key => transactions.reduce((total, t) =>
     t.date.startsWith(key) && t.amount < 0 ? total - t.amount : total, 0));
   const max = Math.max(...trend, 1);
@@ -149,7 +157,7 @@ function renderOverview(month, transactions, unreviewed, categories, balances) {
     <section class="card overview-trend">
       <header class="overview-card-header"><h2>Spending trend</h2><a href="${analytics}">View analytics ↗</a></header>
       <div class="overview-bars">${trendMonths.map((key, index) => `
-        <a class="overview-bar${key === month ? ' current' : ''}" href="analytics.html?month=${encodeURIComponent(key)}"
+        <a class="overview-bar${key >= range.start.slice(0, 7) && key <= range.end.slice(0, 7) ? ' current' : ''}" href="analytics.html?month=${encodeURIComponent(key)}"
           aria-label="${monthLabel(key)}, ${formatCurrency(trend[index])}" title="${monthLabel(key)} · ${formatCurrency(trend[index])}">
           <span class="overview-bar-track"><span style="height:${trend[index] / max * 100}%"></span></span>
           <span>${monthLabel(key, { month: 'short' })}</span>
@@ -157,7 +165,7 @@ function renderOverview(month, transactions, unreviewed, categories, balances) {
     </section>
     <section class="card">
       <header class="overview-card-header"><h2>Recent transactions</h2><a href="transactions.html">View all ↗</a></header>
-      ${monthTransactions.slice(0, 6).map(t => `
+      ${periodTransactions.slice(0, 6).map(t => `
         <a class="overview-row" href="transactions.html?transaction=${encodeURIComponent(t.id)}">
           ${categoryAppearance(categories.get(t.categoryId), true)}
           <span><strong>${escapeHTML(t.merchant)}</strong><small>${escapeHTML(t.source || DateFormatter.toDisplay(t.date))}</small></span>
@@ -196,7 +204,7 @@ function renderActions() {
     ['analytics', 'View analytics', 'analytics.html'],
   ];
   document.getElementById('actions-grid').innerHTML = actions.map(([icon, label, href]) =>
-    `<a class="btn btn-secondary" href="${href}">${overviewIcon(icon)}${label}</a>`
+    `<a class="btn btn-secondary" href="${href}" ${icon === 'analytics' ? 'id="overview-analytics-link"' : ''}>${overviewIcon(icon)}${label}</a>`
   ).join('');
 }
 
