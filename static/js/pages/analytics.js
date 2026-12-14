@@ -276,7 +276,6 @@ function selectMonth(month) {
   disabledSources = new Set();
   if (typeof Chart !== 'undefined') {
     if (!chartInstances.bar || !historicalMonths.includes(month)) {
-      chartInstances.bar?.destroy();
       renderSpendingOverTime(currentDisplayTransactions);
     } else {
       updateHistoricalChartEmphasis();
@@ -399,6 +398,11 @@ function formatMonthLabel(month) {
  * legend, keeping the "which month is selected" signal purely visual.
  */
 function renderSpendingOverTime(transactions) {
+  if (chartInstances.bar) {
+    chartInstances.bar.destroy();
+    delete chartInstances.bar;
+  }
+
   historicalMonths = recentMonths();
   if (!historicalMonths.includes(selectedMonth)) {
     historicalMonths = recentMonths(12, new Date(`${selectedMonth}-01T00:00:00`));
