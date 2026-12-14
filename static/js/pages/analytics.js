@@ -34,9 +34,11 @@ const OTHER_COLOR = '#9CA3AF'; // fixed neutral gray — never a hue slot
 // the active theme's CSS variables instead of being hardcoded for a light background.
 // Read once at load — theme.js sets data-theme before this module runs, and the theme
 // picker only lives on the Settings page, so it can't change without a full reload here.
+const axisCurrency = new Intl.NumberFormat('en-US', {
+  style: 'currency', currency: 'USD', notation: 'compact', maximumFractionDigits: 1,
+});
 let ACCENT_COLOR = '#4A90E2';
 let DEEMPHASIS_COLOR = '#D1D5DB';
-let DEEMPHASIS_BORDER = '#9CA3AF';
 let CHART_GRID_COLOR = '#E5E7EB';
 let CHART_CARD_BG = '#ffffff';
 
@@ -46,7 +48,6 @@ function applyChartTheme() {
 
   ACCENT_COLOR = read('--color-primary', ACCENT_COLOR);
   DEEMPHASIS_COLOR = read('--gray-300', DEEMPHASIS_COLOR);
-  DEEMPHASIS_BORDER = read('--gray-400', DEEMPHASIS_BORDER);
   CHART_GRID_COLOR = read('--gray-200', CHART_GRID_COLOR);
   CHART_CARD_BG = read('--white', CHART_CARD_BG);
 
@@ -274,7 +275,7 @@ function selectMonth(month) {
   disabledCategories = new Set();
   disabledSources = new Set();
   if (typeof Chart !== 'undefined') {
-    if (!historicalMonths.includes(month)) {
+    if (!chartInstances.bar || !historicalMonths.includes(month)) {
       chartInstances.bar?.destroy();
       renderSpendingOverTime(currentDisplayTransactions);
     } else {
@@ -413,10 +414,13 @@ function renderSpendingOverTime(transactions) {
   const totals = historicalMonths.map(m => parseFloat((byMonth[m] || 0).toFixed(2)));
   const formattedLabels = historicalMonths.map(formatMonthLabel);
   const barColors = historicalMonths.map(m => m === selectedMonth ? ACCENT_COLOR + 'cc' : DEEMPHASIS_COLOR);
-  const borderColors = historicalMonths.map(m => m === selectedMonth ? ACCENT_COLOR : DEEMPHASIS_BORDER);
 
   const canvas = document.getElementById('chart-spending-over-time');
-  const ctx = canvas.getContext('2d');
+  if (!totals.some(total => total > 0)) {
+    showEmptyState('chart-spending-over-time', null, 'No reviewed spending in these months.');
+    return;
+  }
+  const ctx = chartContext('chart-spending-over-time');
   chartInstances['bar'] = new Chart(ctx, {
     type: 'bar',
     data: {
@@ -425,14 +429,15 @@ function renderSpendingOverTime(transactions) {
         label: 'Total Spent',
         data: totals,
         backgroundColor: barColors,
-        borderColor: borderColors,
-        borderWidth: 1,
-        borderRadius: 4
+        borderSkipped: false,
+        borderRadius: 6,
+        maxBarThickness: 36
       }]
     },
     options: {
       responsive: true,
       maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
       onClick: (evt, elements) => {
         if (!elements.length) return;
         selectMonth(historicalMonths[elements[0].index]);
@@ -452,10 +457,19 @@ function renderSpendingOverTime(transactions) {
         y: {
           type: 'linear',
           beginAtZero: true,
-          ticks: { callback: v => formatCurrency(v) },
-          grid: { color: CHART_GRID_COLOR }
+          ticks: { callback: value => axisCurrency.format(value), maxTicksLimit: 5, padding: 8 },
+          border: { display: false },
+          grid: { color: CHART_GRID_COLOR, drawTicks: false }
         },
-        x: { grid: { display: false } }
+        x: {
+          border: { display: false },
+          grid: { display: false },
+          ticks: { maxRotation: 0, autoSkip: false, callback: function (value, index, ticks) {
+            const last = ticks.length - 1;
+            if (this.chart.width < 480 && index !== last && (index % 2 !== 0 || index === last - 1)) return '';
+            return this.getLabelForValue(value).split(' ')[0];
+          } },
+        }
       }
     }
   });
@@ -471,23 +485,31 @@ function updateHistoricalChartEmphasis() {
   chart.data.datasets[0].backgroundColor = historicalMonths.map(
     m => m === selectedMonth ? ACCENT_COLOR + 'cc' : DEEMPHASIS_COLOR
   );
-  chart.data.datasets[0].borderColor = historicalMonths.map(
-    m => m === selectedMonth ? ACCENT_COLOR : DEEMPHASIS_BORDER
-  );
   chart.update();
 }
 
 function showEmptyState(canvasId, legendId, message) {
   const canvas = document.getElementById(canvasId);
-  const ctx = canvas.getContext('2d');
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  if (legendId) document.getElementById(legendId).innerHTML = '';
-  ctx.save();
-  ctx.font = '14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  ctx.fillStyle = '#9CA3AF';
-  ctx.textAlign = 'center';
-  ctx.fillText(message, canvas.width / 2, canvas.height / 2);
-  ctx.restore();
+  const container = canvas.parentElement;
+  let empty = container.querySelector('.chart-empty');
+  if (!empty) {
+    empty = document.createElement('p');
+    empty.className = 'chart-empty';
+    empty.setAttribute('role', 'status');
+    container.append(empty);
+  }
+  empty.textContent = message;
+  container.classList.add('is-empty');
+  canvas.hidden = true;
+  if (legendId) document.getElementById(legendId).replaceChildren();
+}
+
+function chartContext(id) {
+  const canvas = document.getElementById(id);
+  canvas.parentElement.classList.remove('is-empty');
+  canvas.parentElement.querySelector('.chart-empty')?.remove();
+  canvas.hidden = false;
+  return canvas.getContext('2d');
 }
 
 /**
@@ -514,7 +536,7 @@ function renderCategoryPie(transactions, categories) {
   const useBars = entries.length >= CATEGORY_CAP + 1;
   center.hidden = useBars;
   center.innerHTML = `<span>${visible.length === entries.length ? 'Total spending' : 'Visible spending'}</span><strong>${formatCurrency(visibleTotal)}</strong>`;
-  const ctx = document.getElementById('chart-category-pie').getContext('2d');
+  const ctx = chartContext('chart-category-pie');
   chartInstances['pie'] = new Chart(ctx, {
     type: useBars ? 'bar' : 'doughnut',
     data: {
@@ -591,7 +613,7 @@ function renderSankey(transactions, categories) {
   const sankeyData = visible.map(e => ({ from: TOTAL_NODE, to: e.label, flow: e.amount }));
   const colorByLabel = Object.fromEntries(visible.map(e => [e.label, e.color]));
 
-  const ctx = document.getElementById('chart-sankey').getContext('2d');
+  const ctx = chartContext('chart-sankey');
   chartInstances['sankey'] = new Chart(ctx, {
     type: 'sankey',
     data: {
@@ -637,7 +659,7 @@ function renderBySource(transactions) {
   const entries = capAndAggregate(monthTx, t => t.source || 'Unknown', sourceColorMap, SOURCE_CAP);
   const visible = entries.filter(e => !disabledSources.has(e.label));
 
-  const ctx = document.getElementById('chart-by-source').getContext('2d');
+  const ctx = chartContext('chart-by-source');
   chartInstances['source'] = new Chart(ctx, {
     type: 'bar',
     data: {
@@ -646,30 +668,39 @@ function renderBySource(transactions) {
         label: 'Amount',
         data: visible.map(e => e.amount),
         backgroundColor: visible.map(e => e.color + 'cc'),
-        borderColor: visible.map(e => e.color),
-        borderWidth: 1,
-        borderRadius: 4
+        borderRadius: 6,
+        borderSkipped: false,
+        maxBarThickness: 24
       }]
     },
     options: {
       responsive: true,
       maintainAspectRatio: false,
+      indexAxis: 'y',
       plugins: {
         legend: { display: false },
         tooltip: {
           callbacks: {
-            label: ctx => `${formatCurrency(ctx.parsed.y)}`,
+            label: ctx => `${formatCurrency(ctx.parsed.x)}`,
             afterLabel: ctx => otherBreakdownLines(visible, ctx.label)
           }
         }
       },
       scales: {
-        x: { grid: { display: false } },
-        y: {
+        x: {
           beginAtZero: true,
-          ticks: { callback: v => formatCurrency(v) },
-          grid: { color: CHART_GRID_COLOR }
-        }
+          ticks: { callback: value => axisCurrency.format(value), maxTicksLimit: 5 },
+          border: { display: false },
+          grid: { color: CHART_GRID_COLOR },
+        },
+        y: {
+          border: { display: false },
+          grid: { display: false },
+          ticks: { callback: function (value) {
+            const label = this.getLabelForValue(value);
+            return label.length > 19 ? `${label.slice(0, 17)}…` : label;
+          } },
+        },
       }
     }
   });
@@ -703,8 +734,10 @@ function renderLegend(containerId, allLabels, colorMap, disabledSet, onToggle, d
 
   container.querySelectorAll('input[type="checkbox"]').forEach(cb => {
     cb.addEventListener('change', e => {
-      const label = decodeURIComponent(e.target.dataset.label);
-      onToggle(label, !e.target.checked);
+      const label = e.target.dataset.label;
+      const restoreFocus = e.target === document.activeElement;
+      onToggle(decodeURIComponent(label), !e.target.checked);
+      if (restoreFocus) [...container.querySelectorAll('input')].find(input => input.dataset.label === label)?.focus();
     });
   });
 }

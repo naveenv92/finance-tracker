@@ -159,3 +159,10 @@
   .modal-header, .modal-body, .modal-footer { padding: 12px 14px; }
   #transaction-modal { border-radius: 0; }
 }
+
+@media (max-width: 550px) {
+  .modal { border-radius: 14px; max-height: calc(100dvh - 20px); }
+  #transaction-modal { max-height: 100dvh; }
+  .modal-body .form-group { margin-bottom: 13px; }
+  .modal-footer { gap: 8px; }
+}

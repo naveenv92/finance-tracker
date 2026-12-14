@@ -220,7 +220,7 @@ function renderReviewForm() {
         <progress class="review-progress" aria-label="Transactions reviewed" value="${unreviewedTransactions.length - remaining}" max="${unreviewedTransactions.length}"></progress>
         <div class="review-merchant-summary">
           <span class="category-icon" style="--category-color:#9293A3"><svg width="18" height="18" aria-hidden="true"><use href="#icon-receipt"/></svg></span>
-          <h2>${escapeHTML(merchantValue)}</h2>
+          <div class="review-merchant-title"><h2>${escapeHTML(merchantValue)}</h2><small>${DateFormatter.toDisplay(transaction.date)}</small></div>
           <strong class="transaction-amount-display ${amountClass}">${formatCurrency(transaction.amount)}</strong>
         </div>
       </div>
@@ -232,12 +232,9 @@ function renderReviewForm() {
 
       <form id="review-form" class="review-form">
         <div class="form-group">
-          <label class="form-label">Date</label>
-          <input type="text" class="form-input" value="${DateFormatter.toDisplay(transaction.date)}" disabled>
-        </div>
-
-        <div class="form-group">
-          <div class="original-merchant">Original: ${escapeHTML(transaction.originalMerchant)}</div>
+          ${transaction.originalMerchant && transaction.originalMerchant !== merchantValue
+            ? `<div class="original-merchant">Original: ${escapeHTML(transaction.originalMerchant)}</div>`
+            : ''}
           ${mappedMerchant ? '<div class="mapping-hint">Auto-filled from a saved merchant mapping</div>' : ''}
           <label for="merchant" class="form-label required">Merchant Name</label>
           <input
@@ -284,7 +281,7 @@ function renderReviewForm() {
           <button class="btn btn-secondary" id="prev-btn" ${currentIndex === 0 ? 'disabled' : ''}>
             Previous
           </button>
-          <button class="btn btn-danger" id="delete-btn">Delete</button>
+          <button class="btn btn-quiet-danger" id="delete-btn">Delete</button>
         </div>
         <div class="review-actions-right">
           <button class="btn btn-secondary" id="skip-btn">Skip</button>
@@ -344,7 +341,7 @@ function renderSplitsList(splits, transactionAmount, firstIsAuto = false) {
           <input type="number" step="0.01" class="split-amount form-input" data-index="${index}" value="${Math.abs(split.amount)}" placeholder="0.00" ${isAuto ? 'readonly' : 'style="display: none;" required'}>
           ${isAuto ? '' : `<input type="number" step="0.01" class="split-percentage form-input" data-index="${index}" value="${percentage.toFixed(2)}" placeholder="0.00" min="0" max="100" required>`}
         </div>
-        <button type="button" class="btn btn-danger btn-small remove-split-btn" data-index="${index}">Remove</button>
+        <button type="button" class="btn btn-quiet-danger btn-small remove-split-btn" data-index="${index}">Remove</button>
       </div>
     `;
   }).join('');
@@ -463,7 +460,7 @@ function addSplit(transactionAmount, transactionOwnerName) {
         <input type="number" step="0.01" class="split-amount form-input" data-index="${index}" placeholder="0.00" style="display: none;" required>
         <input type="number" step="0.01" class="split-percentage form-input" data-index="${index}" value="${defaultPct}" placeholder="0.00" min="0" max="100" required>
       </div>
-      <button type="button" class="btn btn-danger btn-small remove-split-btn" data-index="${index}">Remove</button>
+      <button type="button" class="btn btn-quiet-danger btn-small remove-split-btn" data-index="${index}">Remove</button>
     </div>
   `;
 

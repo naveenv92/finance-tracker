@@ -63,7 +63,6 @@
 .overview-shortcuts { margin-block: 16px; gap: 8px; }
 .overview-shortcuts svg { color: var(--color-primary); }
 .overview-details { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); align-items: start; }
-.overview-side { display: grid; gap: 14px; }
 .overview-card-header { gap: 6px; margin-bottom: 12px; }
 .overview-card-header h2 { margin: 0; font-size: 18px; }
 .overview-card-header a { font-size: 12px; color: var(--color-primary); }
@@ -103,3 +102,29 @@
 .template-item-selectable[hidden] { display: none; }
 .overview-total-line { display: flex; align-items: baseline; gap: 8px 14px; flex-wrap: wrap; }
 .overview-comparison { color: #DFD8FA; font-size: 12px; }
+
+.overview-column { display: grid; gap: 14px; min-width: 0; }
+.overview-bar-track { height: 108px; background: none; border-bottom: 1px solid var(--gray-200); border-radius: 0; }
+.overview-inbox:hover, .overview-small:is(a):hover { border-color: var(--gray-400); }
+.mapping-list-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+#import-csv-modal .file-upload-area { padding: 15px 12px; }
+#import-csv-form .form-group { margin-bottom: 13px; }
+.template-owner .template-item-selectable { border-inline-start-color: hsl(var(--template-owner-hue) 42% 58%); }
+@media (max-width: 700px) {
+  .overview-feature { min-height: 164px; padding: 15px; }
+  .overview-shortcuts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .overview-shortcuts a { justify-content: flex-start; font-size: 12px; padding-inline: 9px; }
+}
+
+#templates-modal .form-group { margin-bottom: 11px; }
+@media (min-width: 900px) {
+  #templates-modal { max-width: 790px; }
+  #templates-modal .modal-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+    gap: 20px;
+    align-items: start;
+  }
+  #templates-modal .modal-body > .divider { display: none; }
+  #template-form-section { padding-inline-start: 18px; border-inline-start: 1px solid var(--gray-200); }
+}

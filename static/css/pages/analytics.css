@@ -210,3 +210,24 @@
   .analytics-filter:last-child { flex: 1; }
   .analytics-filter .form-select { min-width: 0; padding-inline: 7px 20px; font-size: 12px; }
 }
+
+.chart-empty { margin: 0; color: var(--gray-600); font-size: 13px; }
+.chart-container.is-empty {
+  display: grid;
+  place-items: center;
+  height: auto;
+  min-height: 80px;
+  padding: 12px;
+  background: var(--gray-50);
+  border-radius: 10px;
+  text-align: center;
+}
+.chart-container.is-empty canvas, #legend-category-pie:empty, .chart-legend:empty { display: none !important; }
+.legend-item { padding: 5px 6px; border-radius: 6px; }
+.legend-item:hover, .legend-item:focus-within { background: var(--gray-100); }
+.legend-item input { accent-color: var(--color-primary); }
+.legend-item--disabled { color: var(--gray-600); }
+@media (max-width: 470px) {
+  .analytics-card { padding: 12px; }
+  .chart-container--bar:not(.is-empty) { height: 176px; }
+}

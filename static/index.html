@@ -22,32 +22,18 @@
     <div class="landing-content">
       <header class="landing-header">
         <h1 class="landing-title">Finance Tracker</h1>
-        <p class="landing-subtitle">Open a workspace to review transactions and see your spending.</p>
+        <p class="landing-subtitle">Choose a workspace to continue.</p>
       </header>
 
-      <div class="database-grid">
-        <!-- Create New Database -->
-        <div class="database-section">
-          <h2 class="database-section-title">
-            <svg class="database-section-icon" width="20" height="20" aria-hidden="true"><use href="#icon-plus"/></svg>
-            Create New Database
-          </h2>
-          <div class="create-database-area">
-
-            <p class="create-database-text">Start tracking your finances by creating a new database</p>
-            <button class="btn btn-primary btn-large" id="create-db-btn">Create Database</button>
-          </div>
+      <section class="database-section" aria-labelledby="workspace-title">
+        <div class="database-section-header">
+          <h2 id="workspace-title" class="database-section-title">Your workspaces</h2>
+          <button type="button" class="btn btn-secondary" id="create-db-btn">
+            <svg width="16" height="16" aria-hidden="true"><use href="#icon-plus"/></svg> New workspace
+          </button>
         </div>
-
-        <!-- Load Existing Database -->
-        <div class="database-section">
-          <h2 class="database-section-title">
-            <svg class="database-section-icon" width="20" height="20" aria-hidden="true"><use href="#icon-change-db"/></svg>
-            Load Existing Database
-          </h2>
-          <div id="database-list"></div>
-        </div>
-      </div>
+        <div id="database-list"><div class="skeleton workspace-skeleton" role="status" aria-label="Loading workspaces"></div></div>
+      </section>
     </div>
   </div>
 

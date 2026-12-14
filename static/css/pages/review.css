@@ -179,3 +179,27 @@
   .review-actions-left, .review-actions-right { flex-wrap: wrap; }
   .review-card .split-item { display: flex; flex-wrap: wrap; gap: 8px; }
 }
+
+.review-merchant-title { margin-inline-end: auto; min-width: 0; }
+.review-merchant-title small { color: var(--gray-600); font-size: 12px; }
+.review-card .form-group { margin-bottom: 13px; }
+.review-card .split-item .form-group { margin-bottom: 0; }
+.review-card .splits-section { margin-top: 15px; padding-top: 13px; }
+.review-card .splits-header { margin-bottom: 9px; }
+.review-card .splits-header h4 { font-size: 18px; }
+.review-card textarea { min-height: 62px; }
+@media (max-width: 630px) {
+  .review-actions {
+    position: sticky;
+    bottom: 0;
+    z-index: 3;
+    margin: 10px -14px -14px;
+    padding: 7px 10px max(7px, env(safe-area-inset-bottom));
+    background: var(--white);
+    border-top: 1px solid var(--gray-200);
+    border-radius: 0 0 16px 16px;
+    box-shadow: 0 -4px 12px color-mix(in srgb, var(--gray-900) 6%, transparent);
+  }
+  .review-actions .btn { padding-inline: 7px; font-size: 12px; }
+  .review-card { scroll-padding-bottom: 72px; }
+}

@@ -145,6 +145,7 @@ function renderOverview(month, transactions, unreviewed, categories, balances) {
   const top = totals => [...totals].sort((a, b) => b[1] - a[1]).slice(0, 5);
   const empty = '<p class="overview-empty">No reviewed spending for this period.</p>';
   document.getElementById('overview-details').innerHTML = `
+    <div class="overview-column">
     <section class="card overview-trend">
       <header class="overview-card-header"><h2>Spending trend</h2><a href="${analytics}">View analytics ↗</a></header>
       <div class="overview-bars">${trendMonths.map((key, index) => `
@@ -155,14 +156,6 @@ function renderOverview(month, transactions, unreviewed, categories, balances) {
         </a>`).join('')}</div>
     </section>
     <section class="card">
-      <header class="overview-card-header"><h2>Top categories</h2><a href="${analytics}">Explore ↗</a></header>
-      ${top(categoryTotals).map(([id, value]) => `
-        <div class="overview-category-row">
-          <div>${categoryAppearance(categories.get(id))}<strong>${formatCurrency(value)}</strong></div>
-          <span class="overview-category-track"><span style="width:${value / spent * 100}%;background:${categoryColor(categories.get(id))}"></span></span>
-        </div>`).join('') || empty}
-    </section>
-    <section class="card">
       <header class="overview-card-header"><h2>Recent transactions</h2><a href="transactions.html">View all ↗</a></header>
       ${monthTransactions.slice(0, 6).map(t => `
         <a class="overview-row" href="transactions.html?transaction=${encodeURIComponent(t.id)}">
@@ -171,7 +164,17 @@ function renderOverview(month, transactions, unreviewed, categories, balances) {
           <strong class="${t.amount > 0 ? 'amount-incoming' : ''}">${formatCurrency(t.amount)}</strong>
         </a>`).join('') || '<p class="overview-empty">No reviewed transactions for this period.</p>'}
     </section>
-    <div class="overview-side">
+    </div>
+    <div class="overview-column">
+    <section class="card">
+      <header class="overview-card-header"><h2>Top categories</h2><a href="${analytics}">Explore ↗</a></header>
+      ${top(categoryTotals).map(([id, value]) => `
+        <div class="overview-category-row">
+          <div>${categoryAppearance(categories.get(id))}<strong>${formatCurrency(value)}</strong></div>
+          <span class="overview-category-track"><span style="width:${value / spent * 100}%;background:${categoryColor(categories.get(id))}"></span></span>
+        </div>`).join('') || empty}
+    </section>
+
       <section class="card">
         <header class="overview-card-header"><h2>Top merchants</h2></header>
         ${top(merchantTotals).map(([name, value]) => `<a class="overview-row" href="transactions.html?search=${encodeURIComponent(name)}"><span>${escapeHTML(name)}</span><strong>${formatCurrency(value)}</strong></a>`).join('') || empty}
@@ -187,7 +190,6 @@ function renderOverview(month, transactions, unreviewed, categories, balances) {
 
 function renderActions() {
   const actions = [
-    ['import', 'Import CSV', 'dashboard.html?modal=import'],
     ['plus', 'Add transaction', 'transactions.html?add=1'],
     ['review', 'Review transactions', 'review.html'],
     ['settle', 'Settle debts', 'settle.html'],
@@ -797,9 +799,9 @@ function generateMerchantMappingsModalContent(mappings, editingMapping, conflict
 
   return `
     <div style="margin-bottom: var(--spacing-lg);">
-      <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--spacing-md);">
-        <h4 style="margin: 0;">Existing Mappings</h4>
-        <button type="button" class="btn btn-secondary btn-small" id="scan-mappings-btn">Scan Existing Transactions</button>
+      <div class="mapping-list-header">
+        <h4 style="margin: 0;">Saved mappings</h4>
+        <button type="button" class="btn btn-secondary btn-small" id="scan-mappings-btn">Scan transactions</button>
       </div>
       ${mappings.length > 4 ? '<input type="search" class="form-input management-search" id="mapping-search" aria-label="Search merchant mappings" placeholder="Search merchant mappings">' : ''}
       ${mappings.length === 0 ? '<p class="text-muted">No merchant mappings saved yet</p>' : `

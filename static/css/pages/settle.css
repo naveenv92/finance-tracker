@@ -91,3 +91,6 @@
   #history-container th:nth-child(2), #history-container th:nth-child(3) { width: 62px; }
   #history-container th:nth-child(4) { width: 82px; }
 }
+
+.settle-section h2, .settle-section-header { border-bottom: 0; padding-bottom: 0; margin-bottom: 9px; }
+#balances-empty, #history-empty { text-align: start; margin: 0; padding: 10px 0 2px; }

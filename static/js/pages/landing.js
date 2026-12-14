@@ -59,7 +59,7 @@ async function renderDatabaseList() {
               </div>
               <div class="database-actions">
                 <button class="btn btn-primary btn-small" onclick="openDatabase('${db.id}')">Open</button>
-                <button class="btn btn-danger btn-small" onclick="deleteDatabase('${db.id}', '${db.name}')">Delete</button>
+                <button class="btn btn-quiet-danger btn-small" onclick="deleteDatabase('${db.id}', '${db.name}')">Delete</button>
               </div>
             </div>
           `;
