@@ -570,6 +570,31 @@ func formatSplitsForCSV(splitsJSON string) string {
 	return strings.Join(parts, "; ")
 }
 
+func validateTemplate(template *Template) error {
+	if strings.TrimSpace(template.Name) == "" {
+		return fmt.Errorf("template name is required")
+	}
+
+	template.AmountColumn = strings.TrimSpace(template.AmountColumn)
+	template.DebitColumn = strings.TrimSpace(template.DebitColumn)
+	template.CreditColumn = strings.TrimSpace(template.CreditColumn)
+	if template.DebitColumn != "" || template.CreditColumn != "" {
+		if template.AmountColumn != "" || template.DebitColumn == "" ||
+			template.CreditColumn == "" || template.DebitColumn == template.CreditColumn {
+			return fmt.Errorf("provide distinct debit and credit columns for separate amounts")
+		}
+	} else if template.AmountColumn == "" {
+		return fmt.Errorf("amount column is required")
+	}
+	if template.DebitSign != "" && template.DebitSign != "negative" && template.DebitSign != "positive" {
+		return fmt.Errorf("debit sign must be positive or negative")
+	}
+	if template.DebitSign == "" {
+		template.DebitSign = "positive"
+	}
+	return nil
+}
+
 // handleTemplates handles GET (list) and POST (create) for templates
 func handleTemplates(w http.ResponseWriter, r *http.Request, dbID string) {
 	debugf("%s /api/databases/%s/templates", r.Method, dbID)
@@ -591,8 +616,8 @@ func handleTemplates(w http.ResponseWriter, r *http.Request, dbID string) {
 			return
 		}
 
-		if strings.TrimSpace(template.Name) == "" {
-			http.Error(w, "Template name is required", http.StatusBadRequest)
+		if err := validateTemplate(&template); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
 
@@ -744,8 +769,8 @@ func handleTemplateByID(w http.ResponseWriter, r *http.Request, dbID, templateID
 			return
 		}
 		template.ID = templateID
-		if strings.TrimSpace(template.Name) == "" {
-			http.Error(w, "Template name is required", http.StatusBadRequest)
+		if err := validateTemplate(&template); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
 		if err := UpdateTemplate(dbID, &template); err != nil {

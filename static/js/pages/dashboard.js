@@ -266,28 +266,27 @@ window.showImportCSVModal = async function() {
           return;
         }
 
-        // Convert rows to transactions
-        const debitSign = template.debitSign || 'positive';
-        const transactions = rows.map(row => {
-          const rawAmount = parseFloat(CSVParser.getValue(row, template.amountColumn).replace(/[,$]/g, ''));
-          // App convention: expenses negative, income/refunds positive. If debits are
-          // recorded as positive in the CSV, negate so they land negative internally;
-          // if debits are already negative in the CSV, they already match and pass through.
-          const amount = debitSign === 'positive' ? rawAmount * -1 : rawAmount;
-          return {
-            date: DateFormatter.standardize(CSVParser.getValue(row, template.dateColumn), template.dateFormat),
-            merchant: cleanMerchantName(CSVParser.getValue(row, template.merchantColumn)),
-            originalMerchant: CSVParser.getValue(row, template.merchantColumn),
-            amount,
-            categoryId: null,
-            splits: '[]',
-            reviewed: false,
-            notes: '',
-            source: template.name
-          };
-        });
-
         try {
+          const transactions = rows.map((row, index) => {
+            let amount;
+            try {
+              amount = CSVParser.getAmount(row, template);
+            } catch (error) {
+              throw new Error(`Data row ${index + 1}: ${error.message}`);
+            }
+            return {
+              date: DateFormatter.standardize(CSVParser.getValue(row, template.dateColumn), template.dateFormat),
+              merchant: cleanMerchantName(CSVParser.getValue(row, template.merchantColumn)),
+              originalMerchant: CSVParser.getValue(row, template.merchantColumn),
+              amount,
+              categoryId: null,
+              splits: '[]',
+              reviewed: false,
+              notes: '',
+              source: template.name
+            };
+          });
+
           const result = await TransactionAPI.importMany(dbId, transactions);
           const { imported, duplicates } = result;
           if (duplicates > 0) {
@@ -372,9 +371,14 @@ window.showTemplatesModal = async function() {
     const formData = new FormData(form);
     const data = Object.fromEntries(formData);
 
+    const validAmountColumns = form.elements.amountLayout.value === 'separate'
+      ? isValidColumnName(data.debitColumn) && isValidColumnName(data.creditColumn) &&
+        data.debitColumn.trim() !== data.creditColumn.trim()
+      : isValidColumnName(data.amountColumn);
+    delete data.amountLayout;
     // Validate
     if (!isValidTemplateName(data.name) || !isValidColumnName(data.dateColumn) ||
-        !isValidColumnName(data.merchantColumn) || !isValidColumnName(data.amountColumn) ||
+        !isValidColumnName(data.merchantColumn) || !validAmountColumns ||
         !isValidDateFormat(data.dateFormat)) {
       Notification.error('Please fill in all fields correctly');
       return false;
@@ -411,6 +415,8 @@ window.showTemplatesModal = async function() {
 function generateTemplatesModalContent(templates, editingTemplate) {
   const formTitle = editingTemplate ? 'Edit Template' : 'Create New Template';
   const t = editingTemplate;
+  const separateAmounts = Boolean(t?.creditColumn);
+  const columnAttribute = value => escapeHTML(value || '').replaceAll('"', '&quot;');
 
   return `
     <div style="margin-bottom: var(--spacing-lg);">
@@ -423,14 +429,18 @@ function generateTemplatesModalContent(templates, editingTemplate) {
                  data-name="${tmpl.name.replace(/"/g, '&quot;')}"
                  data-date-column="${tmpl.dateColumn.replace(/"/g, '&quot;')}"
                  data-merchant-column="${tmpl.merchantColumn.replace(/"/g, '&quot;')}"
-                 data-amount-column="${tmpl.amountColumn.replace(/"/g, '&quot;')}"
+                 data-amount-column="${columnAttribute(tmpl.amountColumn)}"
+                 data-debit-column="${columnAttribute(tmpl.debitColumn)}"
+                 data-credit-column="${columnAttribute(tmpl.creditColumn)}"
                  data-date-format="${tmpl.dateFormat}"
                  data-debit-sign="${tmpl.debitSign || 'positive'}"
                  data-owner-name="${(tmpl.ownerName || '').replace(/"/g, '&quot;')}">
               <div>
                 <div style="font-weight: var(--font-weight-medium);">${tmpl.name}</div>
                 <div style="font-size: var(--font-size-xs); color: var(--gray-500);">
-                  Date: ${tmpl.dateColumn}, Merchant: ${tmpl.merchantColumn}, Amount: ${tmpl.amountColumn} (debits are ${tmpl.debitSign || 'positive'})
+                  Date: ${tmpl.dateColumn}, Merchant: ${tmpl.merchantColumn}, ${tmpl.creditColumn
+                    ? `− Debit: ${escapeHTML(tmpl.debitColumn)}, + Credit: ${escapeHTML(tmpl.creditColumn)}`
+                    : `Amount: ${escapeHTML(tmpl.amountColumn)} (debits are ${tmpl.debitSign || 'positive'})`}
                   ${tmpl.ownerName ? `<br>Owner: ${tmpl.ownerName}` : ''}
                 </div>
               </div>
@@ -460,9 +470,41 @@ function generateTemplatesModalContent(templates, editingTemplate) {
           <input type="text" id="merchant-column" name="merchantColumn" class="form-input" placeholder="e.g., Description" value="${t ? t.merchantColumn : ''}" required>
         </div>
         <div class="form-group">
-          <label for="amount-column" class="form-label required">Amount Column Name</label>
-          <input type="text" id="amount-column" name="amountColumn" class="form-input" placeholder="e.g., Amount" value="${t ? t.amountColumn : ''}" required>
+          <label for="amount-layout" class="form-label">Amount format</label>
+          <select id="amount-layout" name="amountLayout" class="form-select">
+            <option value="single">One signed amount column</option>
+            <option value="separate" ${separateAmounts ? 'selected' : ''}>Separate debit and credit columns</option>
+          </select>
         </div>
+        <fieldset id="single-amount-fields" class="pill-fieldset" ${separateAmounts ? 'hidden disabled' : ''}>
+          <div class="form-group">
+            <label for="amount-column" class="form-label required">Amount Column Name</label>
+            <input type="text" id="amount-column" name="amountColumn" class="form-input" placeholder="e.g., Amount" value="${columnAttribute(t?.amountColumn)}" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label required">Debit Sign in CSV</label>
+            <div style="display: flex; flex-direction: column; gap: var(--spacing-xs); margin-top: var(--spacing-xs);">
+              <label style="display: flex; align-items: center; gap: var(--spacing-sm); cursor: pointer;">
+                <input type="radio" name="debitSign" value="negative" ${t && t.debitSign === 'negative' ? 'checked' : ''}>
+                Debits are negative (e.g., -5.75)
+              </label>
+              <label style="display: flex; align-items: center; gap: var(--spacing-sm); cursor: pointer;">
+                <input type="radio" name="debitSign" value="positive" ${t?.debitSign !== 'negative' ? 'checked' : ''}>
+                Debits are positive (e.g., 5.75)
+              </label>
+            </div>
+          </div>
+        </fieldset>
+        <fieldset id="separate-amount-fields" class="pill-fieldset" ${separateAmounts ? '' : 'hidden disabled'}>
+          <div class="form-group">
+            <label for="debit-column" class="form-label required">− Debit Column Name</label>
+            <input type="text" id="debit-column" name="debitColumn" class="form-input" placeholder="e.g., Debit" value="${columnAttribute(t?.debitColumn)}" required>
+          </div>
+          <div class="form-group">
+            <label for="credit-column" class="form-label required">+ Credit Column Name</label>
+            <input type="text" id="credit-column" name="creditColumn" class="form-input" placeholder="e.g., Credit" value="${columnAttribute(t?.creditColumn)}" required>
+          </div>
+        </fieldset>
         <div class="form-group">
           <label for="date-format" class="form-label required">Date Format</label>
           <select id="date-format" name="dateFormat" class="form-select" required>
@@ -471,19 +513,6 @@ function generateTemplatesModalContent(templates, editingTemplate) {
             <option value="YYYY-MM-DD" ${t && t.dateFormat === 'YYYY-MM-DD' ? 'selected' : ''}>YYYY-MM-DD</option>
             <option value="M/D/YYYY" ${t && t.dateFormat === 'M/D/YYYY' ? 'selected' : ''}>M/D/YYYY</option>
           </select>
-        </div>
-        <div class="form-group">
-          <label class="form-label required">Debit Sign in CSV</label>
-          <div style="display: flex; flex-direction: column; gap: var(--spacing-xs); margin-top: var(--spacing-xs);">
-            <label style="display: flex; align-items: center; gap: var(--spacing-sm); cursor: pointer;">
-              <input type="radio" name="debitSign" value="negative" ${t && t.debitSign === 'negative' ? 'checked' : ''}>
-              Debits are negative (e.g., -5.75)
-            </label>
-            <label style="display: flex; align-items: center; gap: var(--spacing-sm); cursor: pointer;">
-              <input type="radio" name="debitSign" value="positive" ${!t || t.debitSign === 'positive' ? 'checked' : ''}>
-              Debits are positive (e.g., 5.75)
-            </label>
-          </div>
         </div>
         <div class="form-group">
           <label for="template-owner-name" class="form-label">Owner Name</label>
@@ -509,6 +538,14 @@ function closeTemplateMenu() {
  * Attach click listeners to template items for the popup menu
  */
 function setupTemplateItemListeners(dbId, modal, getEditingTemplate, setEditingTemplate) {
+  document.getElementById('amount-layout').addEventListener('change', event => {
+    const separate = event.target.value === 'separate';
+    const singleFields = document.getElementById('single-amount-fields');
+    const separateFields = document.getElementById('separate-amount-fields');
+    singleFields.hidden = singleFields.disabled = separate;
+    separateFields.hidden = separateFields.disabled = !separate;
+  });
+
   document.querySelectorAll('.template-item-selectable').forEach(el => {
     el.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -525,6 +562,8 @@ function setupTemplateItemListeners(dbId, modal, getEditingTemplate, setEditingT
         dateColumn: el.dataset.dateColumn,
         merchantColumn: el.dataset.merchantColumn,
         amountColumn: el.dataset.amountColumn,
+        debitColumn: el.dataset.debitColumn,
+        creditColumn: el.dataset.creditColumn,
         dateFormat: el.dataset.dateFormat,
         debitSign: el.dataset.debitSign,
         ownerName: el.dataset.ownerName,

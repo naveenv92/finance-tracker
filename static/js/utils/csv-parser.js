@@ -125,7 +125,7 @@ export class CSVParser {
     const requiredColumns = [
       template.dateColumn,
       template.merchantColumn,
-      template.amountColumn
+      ...(template.creditColumn ? [template.debitColumn, template.creditColumn] : [template.amountColumn])
     ];
 
     const missing = requiredColumns.filter(col => !headers.includes(col));
@@ -134,6 +134,29 @@ export class CSVParser {
       isValid: missing.length === 0,
       missing
     };
+  }
+
+  static getAmount(row, template) {
+    if (!template.creditColumn) {
+      const amount = parseFloat(this.getValue(row, template.amountColumn).replace(/[,$]/g, ''));
+      if (!Number.isFinite(amount)) throw new Error('Invalid amount');
+      return template.debitSign === 'negative' ? amount : -amount;
+    }
+
+    const amounts = [template.debitColumn, template.creditColumn].map(column => {
+      const value = this.getValue(row, column).trim();
+      if (!value) return 0;
+      const number = value.replace(/[,$]/g, '');
+      if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(number) || !Number.isFinite(Number(number))) {
+        throw new Error(`Invalid amount in ${column}`);
+      }
+      return Number(number);
+    });
+    const [debit, credit] = amounts;
+    if (Boolean(debit) === Boolean(credit)) {
+      throw new Error('Expected a nonzero amount in exactly one of the debit and credit columns');
+    }
+    return debit ? -Math.abs(debit) : Math.abs(credit);
   }
 
   /**

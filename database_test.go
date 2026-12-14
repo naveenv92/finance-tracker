@@ -57,6 +57,8 @@ func setupTestDB(t *testing.T) func() {
 		date_column TEXT NOT NULL,
 		merchant_column TEXT NOT NULL,
 		amount_column TEXT NOT NULL,
+		debit_column TEXT NOT NULL DEFAULT '',
+		credit_column TEXT NOT NULL DEFAULT '',
 		date_format TEXT NOT NULL,
 		debit_sign TEXT NOT NULL DEFAULT 'positive',
 		owner_name TEXT NOT NULL DEFAULT '',
@@ -516,6 +518,28 @@ func TestCreateAndGetTemplate(t *testing.T) {
 	}
 	if got.Name != "Chase" || got.DebitSign != "negative" || got.DateFormat != "MM/DD/YYYY" {
 		t.Errorf("GetTemplate mismatch: %+v", got)
+	}
+
+	got.AmountColumn = ""
+	got.DebitColumn = "Purchases"
+	got.CreditColumn = "Refunds"
+	if err := validateTemplate(got); err != nil {
+		t.Fatalf("validateTemplate: %v", err)
+	}
+	if err := UpdateTemplate(dbRec.ID, got); err != nil {
+		t.Fatalf("UpdateTemplate: %v", err)
+	}
+	templates, err := GetTemplates(dbRec.ID)
+	if err != nil {
+		t.Fatalf("GetTemplates: %v", err)
+	}
+	if len(templates) != 1 || templates[0].AmountColumn != "" ||
+		templates[0].DebitColumn != "Purchases" || templates[0].CreditColumn != "Refunds" {
+		t.Fatalf("expected separate amount columns, got %+v", templates)
+	}
+	got.CreditColumn = got.DebitColumn
+	if err := validateTemplate(got); err == nil {
+		t.Fatal("expected duplicate amount columns to be rejected")
 	}
 }
 
